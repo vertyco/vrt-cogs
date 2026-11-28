@@ -1612,7 +1612,7 @@ class AdminCommands(MixinMeta):
         """Cleanup tickets that no longer exist"""
         async with ctx.typing():
             conf = self.db.get_conf(ctx.guild)
-            await prune_invalid_tickets(self.bot, ctx.guild, conf, self, ctx)
+            await prune_invalid_tickets(self.bot, ctx.guild, conf, ctx)
 
     @tickets.command()
     async def getlink(self, ctx: commands.Context, message: discord.Message):
