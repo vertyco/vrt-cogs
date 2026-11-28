@@ -456,7 +456,7 @@ async def escalate_thread(
         thread_members = []
     removed = []
     for tm in thread_members:
-        member = await get_member(thread.guild, tm.id)
+        member = await get_member(bot, thread.guild, tm.id)
         if not member or member.id == owner_id or member.id == thread.guild.me.id:
             continue
         member_role_ids = {r.id for r in member.roles}
@@ -535,6 +535,7 @@ def get_ticket_owner(opened: dict[int, dict[int, "OpenedTicket"]], channel_id: i
 
 
 async def get_member(
+    bot: Red,
     guild: discord.Guild,
     user_id: int,
     override: discord.Member | discord.User | None = None,
@@ -543,10 +544,8 @@ async def get_member(
 ) -> discord.Member | None:
     if isinstance(override, discord.Member):
         return override
-    if member := guild.get_member(user_id):
-        return member
     try:
-        return await guild.fetch_member(user_id)
+        return await bot.get_or_fetch_member(guild, user_id)
     except discord.NotFound:
         return None
     except discord.HTTPException:
@@ -556,6 +555,7 @@ async def get_member(
 
 
 async def get_optin_mentions(
+    bot: Red,
     conf: GuildSettings,
     guild: discord.Guild,
     channel: discord.TextChannel | discord.Thread,
@@ -567,7 +567,7 @@ async def get_optin_mentions(
     for user_id in conf.ping_optins:
         if user_id == opener_id:
             continue
-        member = await get_member(guild, user_id)
+        member = await get_member(bot, guild, user_id)
         if not member:
             continue
         perms = channel.permissions_for(member)
@@ -740,7 +740,7 @@ async def close_ticket(
         return
 
     # Get closer name
-    closer = await get_member(guild, closedby) or bot.get_user(closedby)
+    closer = await get_member(bot, guild, closedby) or bot.get_user(closedby)
     closer_name = escape_markdown(closer.name if closer else str(closedby))
 
     opened_ts = int(ticket.opened.timestamp())
@@ -1030,7 +1030,7 @@ async def close_ticket(
         if not conf.opened[uid]:
             del conf.opened[uid]
 
-    new_id = await update_active_overview(guild, conf)
+    new_id = await update_active_overview(bot, guild, conf)
     if new_id:
         conf.overview_msg = new_id
 
@@ -1038,6 +1038,7 @@ async def close_ticket(
 
 
 async def prune_invalid_tickets(
+    bot: Red,
     guild: discord.Guild,
     conf: "GuildSettings",
     ctx: commands.Context | None = None,
@@ -1069,7 +1070,7 @@ async def prune_invalid_tickets(
 
     for user_id, tickets in list(opened_tickets.items()):
         try:
-            member = await get_member(guild, user_id, raise_http=True)
+            member = await get_member(bot, guild, user_id, raise_http=True)
         except discord.HTTPException:
             # Discord API error, avoid pruning as it may be a transient error.
             continue
@@ -1145,6 +1146,7 @@ async def prune_invalid_tickets(
 
 
 async def prep_overview_text(
+    bot: Red,
     guild: discord.Guild,
     opened: dict[int, dict[int, "OpenedTicket"]],
     mention: bool = False,
@@ -1154,7 +1156,7 @@ async def prep_overview_text(
     hidden_panels = hidden_panels or []
     active: list[list[t.Any]] = []
     for uid, opened_tickets in opened.items():
-        member = await get_member(guild, uid)
+        member = await get_member(bot, guild, uid)
         if not member:
             continue
         for ticket_channel_id, ticket_info in opened_tickets.items():
@@ -1187,7 +1189,10 @@ async def prep_overview_text(
     return desc
 
 
-async def update_active_overview(guild: discord.Guild, conf: "GuildSettings") -> int | None:
+async def update_active_overview(
+    bot: Red,
+    guild: discord.Guild,
+    conf: "GuildSettings") -> int | None:
     """Update active ticket overview
 
     Args:
@@ -1205,7 +1210,7 @@ async def update_active_overview(guild: discord.Guild, conf: "GuildSettings") ->
     if not channel.permissions_for(guild.me).send_messages:
         return
 
-    txt = await prep_overview_text(guild, conf.opened, conf.overview_mention, conf.overview_blacklist)
+    txt = await prep_overview_text(bot, guild, conf.opened, conf.overview_mention, conf.overview_blacklist)
     title = _("Ticket Overview")
     embeds = []
     attachments = []

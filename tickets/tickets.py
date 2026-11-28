@@ -168,7 +168,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             return {"ok": False, "error": "not a tracked ticket channel (no owner in config)"}
         if int(channel_id) in self.closing_channels:
             return {"ok": False, "error": "ticket already closing"}
-        owner = guild.get_member(int(owner_id))
+        owner = await get_member(self.bot, guild, int(owner_id))
         if owner is None:
             owner = await self.bot.fetch_user(int(owner_id))
         closer = int(closedby) if closedby else self.bot.user.id
@@ -253,11 +253,11 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
         self.view_cache[guild.id].clear()
 
         # Prune invalid tickets
-        await prune_invalid_tickets(guild, conf)
+        await prune_invalid_tickets(self.bot, guild, conf)
         await self.save()
 
         # Refresh overview panel
-        new_id = await update_active_overview(guild, conf)
+        new_id = await update_active_overview(self.bot, guild, conf)
         if new_id:
             conf.overview_msg = new_id
             await self.save()
@@ -320,7 +320,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
 
         # Refresh view for logs of opened tickets
         for uid, opened_tickets in conf.opened.items():
-            member = await get_member(guild, uid)
+            member = await get_member(self.bot, guild, uid)
             if not member:
                 continue
             for ticket_channel_id, ticket_info in opened_tickets.items():
@@ -376,7 +376,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             if not opened:
                 continue
             for uid, tickets in opened.items():
-                member = await get_member(guild, uid)
+                member = await get_member(self.bot, guild, uid)
                 if not member:
                     continue
                 for channel_id, ticket in tickets.items():
@@ -484,7 +484,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             return
         guild = thread.guild
         conf = self.db.get_conf(guild)
-        pruned = await prune_invalid_tickets(guild, conf)
+        pruned = await prune_invalid_tickets(self.bot, guild, conf)
         if pruned:
             await self.save()
             log.info("Pruned old ticket threads")
@@ -500,7 +500,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             return
         guild = channel.guild
         conf = self.db.get_conf(guild)
-        pruned = await prune_invalid_tickets(guild, conf)
+        pruned = await prune_invalid_tickets(self.bot, guild, conf)
         if pruned:
             await self.save()
             log.info("Pruned old ticket channels")

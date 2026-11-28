@@ -200,7 +200,7 @@ class Functions(MixinMeta):
 
             details = []
             if ticket.claimed_by:
-                claimer = await get_member(user.guild, ticket.claimed_by)
+                claimer = await get_member(self.bot, user.guild, ticket.claimed_by)
                 if claimer:
                     details.append(f"claimed by {claimer.display_name}")
             if ticket.escalated:
@@ -278,7 +278,7 @@ class Functions(MixinMeta):
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
             return {"ok": False, "error": f"guild not found: {guild_id}"}
-        member = await get_member(guild, int(user_id))
+        member = await get_member(self.bot, guild, int(user_id))
         if member is None:
             return {"ok": False, "error": f"member not in guild: {user_id}"}
         conf = self.db.get_conf(guild)
@@ -563,7 +563,7 @@ class Functions(MixinMeta):
                 text = text.replace("{" + str(k) + "}", str(v))
             return text
 
-        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
+        support_mentions.extend(await get_optin_mentions(self.bot, conf, guild, channel_or_thread, panel, user.id))
         content = "" if panel.threads else user.mention
         if support_mentions:
             if not panel.threads:
@@ -688,7 +688,7 @@ class Functions(MixinMeta):
             record_ticket_opened(conf, uid, panel_name, cid)
             self.bot.dispatch("ticket_opened", guild, user, channel_or_thread, panel_name)
 
-            new_id = await update_active_overview(guild, conf)
+            new_id = await update_active_overview(self.bot, guild, conf)
             if new_id:
                 conf.overview_msg = new_id
 

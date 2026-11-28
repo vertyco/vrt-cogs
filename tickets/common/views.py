@@ -205,7 +205,7 @@ class CloseView(View):
     async def closeticket(self, interaction: Interaction, button: Button):
         if not interaction.guild or not interaction.channel:
             return
-        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
+        user = await get_member(self.bot, interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
 
@@ -254,7 +254,9 @@ class CloseView(View):
             await interaction.followup.send(_("Closing..."), ephemeral=True)
         else:
             await interaction.response.send_message(_("Closing..."), ephemeral=True)
-        owner = await get_member(self.channel.guild, self.owner_id)
+        owner = await get_member(self.bot, self.channel.guild, self.owner_id)
+        if not owner:
+            owner = await self.bot.fetch_user(self.owner_id)
         await close_ticket(
             bot=self.bot,
             member=owner,
@@ -270,7 +272,7 @@ class CloseView(View):
     async def escalateticket(self, interaction: Interaction, button: Button):
         if not interaction.guild:
             return
-        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
+        user = await get_member(self.bot, interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
         conf = self.cog.db.get_conf(interaction.guild)
@@ -349,7 +351,7 @@ class SupportButton(Button):
             return
 
         target = self.mock_user or interaction.user
-        user = await get_member(guild, target.id, override=target)
+        user = await get_member(self.view.cog.bot, guild, target.id, override=target)
         if not user:
             return
 
@@ -672,7 +674,7 @@ class SupportButton(Button):
                 text = text.replace("{" + str(k) + "}", str(v))
             return text
 
-        support_mentions.extend(await get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
+        support_mentions.extend(await get_optin_mentions(self.view.cog.bot, conf, guild, channel_or_thread, panel, user.id))
         content = "" if panel.threads else user.mention
         if support_mentions:
             if not panel.threads:
@@ -824,7 +826,7 @@ class SupportButton(Button):
             record_ticket_opened(conf, uid, self.panel_name, cid)
             self.view.cog.bot.dispatch("ticket_opened", guild, user, channel_or_thread, self.panel_name)
 
-            new_id = await update_active_overview(guild, conf)
+            new_id = await update_active_overview(self.view.cog.bot, guild, conf)
             if new_id:
                 conf.overview_msg = new_id
 
@@ -902,7 +904,7 @@ class LogView(View):
     async def join_ticket(self, interaction: Interaction, button: Button):
         if not interaction.guild:
             return
-        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
+        user = await get_member(self.cog.bot, interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
 

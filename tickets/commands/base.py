@@ -159,7 +159,7 @@ class BaseCommands(MixinMeta):
         if not user_can_close:
             return await ctx.send(_("You do not have permissions to close this ticket"))
         else:
-            owner = ctx.guild.get_member(int(owner_id))
+            owner = await get_member(self.bot, ctx.guild, int(owner_id))
             if not owner:
                 owner = await self.bot.fetch_user(int(owner_id))
 
@@ -247,7 +247,7 @@ class BaseCommands(MixinMeta):
         await self.save()
 
         if previous_claimer_id and previous_claimer_id != ctx.author.id:
-            previous_claimer = await get_member(ctx.guild, previous_claimer_id)
+            previous_claimer = await get_member(self.bot, ctx.guild, previous_claimer_id)
             prev_name = previous_claimer.display_name if previous_claimer else str(previous_claimer_id)
             await ctx.send(
                 _("✅ {claimer} has claimed {channel} (previously claimed by {prev}).").format(
