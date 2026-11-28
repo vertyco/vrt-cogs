@@ -456,7 +456,7 @@ async def escalate_thread(
         thread_members = []
     removed = []
     for tm in thread_members:
-        member = thread.guild.get_member(tm.id)
+        member = await get_member(thread.guild, tm.id)
         if not member or member.id == owner_id or member.id == thread.guild.me.id:
             continue
         member_role_ids = {r.id for r in member.roles}
@@ -534,7 +534,28 @@ def get_ticket_owner(opened: dict[int, dict[int, "OpenedTicket"]], channel_id: i
     return None
 
 
-def get_optin_mentions(
+async def get_member(
+    guild: discord.Guild,
+    user_id: int,
+    override: discord.Member | discord.User | None = None,
+    *,
+    raise_http: bool = False,
+) -> discord.Member | None:
+    if isinstance(override, discord.Member):
+        return override
+    if member := guild.get_member(user_id):
+        return member
+    try:
+        return await guild.fetch_member(user_id)
+    except discord.NotFound:
+        return None
+    except discord.HTTPException:
+        if raise_http:
+            raise
+        return None
+
+
+async def get_optin_mentions(
     conf: GuildSettings,
     guild: discord.Guild,
     channel: discord.TextChannel | discord.Thread,
@@ -546,7 +567,7 @@ def get_optin_mentions(
     for user_id in conf.ping_optins:
         if user_id == opener_id:
             continue
-        member = guild.get_member(user_id)
+        member = await get_member(guild, user_id)
         if not member:
             continue
         perms = channel.permissions_for(member)
@@ -719,7 +740,7 @@ async def close_ticket(
         return
 
     # Get closer name
-    closer = guild.get_member(closedby) or bot.get_user(closedby)
+    closer = await get_member(guild, closedby) or bot.get_user(closedby)
     closer_name = escape_markdown(closer.name if closer else str(closedby))
 
     opened_ts = int(ticket.opened.timestamp())
@@ -1047,7 +1068,11 @@ async def prune_invalid_tickets(
     count = 0
 
     for user_id, tickets in list(opened_tickets.items()):
-        member = guild.get_member(user_id)
+        try:
+            member = await get_member(guild, user_id, raise_http=True)
+        except discord.HTTPException:
+            # Discord API error, avoid pruning as it may be a transient error.
+            continue
         if not member:
             # Member has left the server - record analytics for all their tickets
             for channel_id, ticket in tickets.items():
@@ -1119,7 +1144,7 @@ async def prune_invalid_tickets(
     return True if count else False
 
 
-def prep_overview_text(
+async def prep_overview_text(
     guild: discord.Guild,
     opened: dict[int, dict[int, "OpenedTicket"]],
     mention: bool = False,
@@ -1129,7 +1154,7 @@ def prep_overview_text(
     hidden_panels = hidden_panels or []
     active: list[list[t.Any]] = []
     for uid, opened_tickets in opened.items():
-        member = guild.get_member(uid)
+        member = await get_member(guild, uid)
         if not member:
             continue
         for ticket_channel_id, ticket_info in opened_tickets.items():
@@ -1180,7 +1205,7 @@ async def update_active_overview(guild: discord.Guild, conf: "GuildSettings") ->
     if not channel.permissions_for(guild.me).send_messages:
         return
 
-    txt = prep_overview_text(guild, conf.opened, conf.overview_mention, conf.overview_blacklist)
+    txt = await prep_overview_text(guild, conf.opened, conf.overview_mention, conf.overview_blacklist)
     title = _("Ticket Overview")
     embeds = []
     attachments = []

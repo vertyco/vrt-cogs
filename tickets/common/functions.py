@@ -16,6 +16,7 @@ from ..common.utils import (
     format_working_hours_embed,
     get_average_response_time,
     get_modal_field_length_bounds,
+    get_member,
     get_optin_mentions,
     is_within_working_hours,
     update_active_overview,
@@ -199,7 +200,7 @@ class Functions(MixinMeta):
 
             details = []
             if ticket.claimed_by:
-                claimer = user.guild.get_member(ticket.claimed_by)
+                claimer = await get_member(user.guild, ticket.claimed_by)
                 if claimer:
                     details.append(f"claimed by {claimer.display_name}")
             if ticket.escalated:
@@ -277,7 +278,7 @@ class Functions(MixinMeta):
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
             return {"ok": False, "error": f"guild not found: {guild_id}"}
-        member = guild.get_member(int(user_id))
+        member = await get_member(guild, int(user_id))
         if member is None:
             return {"ok": False, "error": f"member not in guild: {user_id}"}
         conf = self.db.get_conf(guild)

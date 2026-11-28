@@ -23,6 +23,7 @@ from .common.functions import Functions
 from .common.models import DB, GuildSettings, migrate_from_old_config, prune_old_events, run_migrations
 from .common.utils import (
     close_ticket,
+    get_member,
     get_ticket_owner,
     prune_invalid_tickets,
     record_response_time,
@@ -319,7 +320,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
 
         # Refresh view for logs of opened tickets
         for uid, opened_tickets in conf.opened.items():
-            member = guild.get_member(uid)
+            member = await get_member(guild, uid)
             if not member:
                 continue
             for ticket_channel_id, ticket_info in opened_tickets.items():
@@ -375,7 +376,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             if not opened:
                 continue
             for uid, tickets in opened.items():
-                member = guild.get_member(uid)
+                member = await get_member(guild, uid)
                 if not member:
                     continue
                 for channel_id, ticket in tickets.items():

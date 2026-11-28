@@ -27,6 +27,7 @@ from .utils import (
     format_response_time,
     format_working_hours_embed,
     get_average_response_time,
+    get_member,
     get_modal_field_length_bounds,
     get_optin_mentions,
     is_within_working_hours,
@@ -204,7 +205,7 @@ class CloseView(View):
     async def closeticket(self, interaction: Interaction, button: Button):
         if not interaction.guild or not interaction.channel:
             return
-        user = interaction.guild.get_member(interaction.user.id)
+        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
 
@@ -253,9 +254,7 @@ class CloseView(View):
             await interaction.followup.send(_("Closing..."), ephemeral=True)
         else:
             await interaction.response.send_message(_("Closing..."), ephemeral=True)
-        owner = self.channel.guild.get_member(self.owner_id)
-        if not owner:
-            owner = await self.bot.fetch_user(self.owner_id)
+        owner = await get_member(self.channel.guild, self.owner_id)
         await close_ticket(
             bot=self.bot,
             member=owner,
@@ -271,7 +270,7 @@ class CloseView(View):
     async def escalateticket(self, interaction: Interaction, button: Button):
         if not interaction.guild:
             return
-        user = interaction.guild.get_member(interaction.user.id)
+        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
         conf = self.cog.db.get_conf(interaction.guild)
@@ -346,8 +345,12 @@ class SupportButton(Button):
 
     async def create_ticket(self, interaction: Interaction):
         guild: discord.Guild | None = interaction.guild
-        user: discord.Member | None = self.mock_user or guild.get_member(interaction.user.id) if guild else None
         if not isinstance(interaction.channel, discord.TextChannel) or not guild:
+            return
+
+        target = self.mock_user or interaction.user
+        user = await get_member(guild, target.id, override=target)
+        if not user:
             return
 
         roles = [r.id for r in user.roles]
@@ -669,7 +672,7 @@ class SupportButton(Button):
                 text = text.replace("{" + str(k) + "}", str(v))
             return text
 
-        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
+        support_mentions.extend(await get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
         content = "" if panel.threads else user.mention
         if support_mentions:
             if not panel.threads:
@@ -897,7 +900,9 @@ class LogView(View):
 
     @discord.ui.button(label="Join Ticket", style=ButtonStyle.green)
     async def join_ticket(self, interaction: Interaction, button: Button):
-        user = interaction.guild.get_member(interaction.user.id)
+        if not interaction.guild:
+            return
+        user = await get_member(interaction.guild, interaction.user.id, override=interaction.user)
         if not user:
             return
 
