@@ -13,7 +13,7 @@ from redbot.core.utils.chat_formatting import box
 from ..abc import MixinMeta
 from ..common.menu import SMALL_CONTROLS, MenuButton, menu
 from ..common.models import DayHours, ModalField, Panel, TicketMessage
-from ..common.utils import format_optin_list, prune_invalid_tickets, update_active_overview
+from ..common.utils import format_optin_list, prune_invalid_tickets, update_active_overview, get_member
 from ..common.views import PanelView, TestButton, confirm, wait_reply
 
 log = logging.getLogger("red.vrt.admincommands")
@@ -1082,7 +1082,7 @@ class AdminCommands(MixinMeta):
         blacklisted = ""
         if conf.blacklist:
             for uid_or_rid in conf.blacklist:
-                user_or_role = ctx.guild.get_member(uid_or_rid) or ctx.guild.get_role(uid_or_rid)
+                user_or_role = ctx.guild.get_role(uid_or_rid) or await get_member(self.bot, ctx.guild, uid_or_rid)
                 if user_or_role:
                     blacklisted += f"{user_or_role.mention}-{user_or_role.id}\n"
                 else:
@@ -1105,7 +1105,7 @@ class AdminCommands(MixinMeta):
             hidden_panels = ", ".join(f"`{p}`" for p in conf.overview_blacklist)
             embed.add_field(name=_("Hidden From Overview"), value=hidden_panels, inline=False)
 
-        optins = [m.mention for uid in conf.ping_optins if (m := ctx.guild.get_member(uid))]
+        optins = [f"<@{uid}>" for uid in conf.ping_optins]
         embed.add_field(name=_("New Ticket Pings (Opted In)"), value=format_optin_list(optins), inline=False)
 
         if conf.thread_close:
@@ -1561,7 +1561,7 @@ class AdminCommands(MixinMeta):
         else:
             await ctx.send(_("Overview channel has been set to {}").format(channel.mention))
             conf.overview_channel = channel.id
-            new_id = await update_active_overview(ctx.guild, conf)
+            new_id = await update_active_overview(self.bot, ctx.guild, conf)
             if new_id:
                 conf.overview_msg = new_id
         await self.save()
@@ -1589,7 +1589,7 @@ class AdminCommands(MixinMeta):
         else:
             conf.overview_blacklist.append(panel_name)
             txt = _("Tickets from the **{}** panel will no longer show in the overview.").format(panel_name)
-        new_id = await update_active_overview(ctx.guild, conf)
+        new_id = await update_active_overview(self.bot, ctx.guild, conf)
         if new_id:
             conf.overview_msg = new_id
         await self.save()
@@ -1612,7 +1612,7 @@ class AdminCommands(MixinMeta):
         """Cleanup tickets that no longer exist"""
         async with ctx.typing():
             conf = self.db.get_conf(ctx.guild)
-            await prune_invalid_tickets(ctx.guild, conf, self, ctx)
+            await prune_invalid_tickets(self.bot, ctx.guild, conf, ctx)
 
     @tickets.command()
     async def getlink(self, ctx: commands.Context, message: discord.Message):
@@ -1757,6 +1757,11 @@ class AdminCommands(MixinMeta):
         Adding a user to a thread pings them, so this is off by default
         """
         conf = self.db.get_conf(ctx.guild)
+        if not conf.auto_add and not self.bot.intents.members:
+            return await ctx.send(
+                _("Cannot enable auto-add because the Server Members privileged intent is disabled.")
+            )
+
         conf.auto_add = not conf.auto_add
         await self.save()
         if conf.auto_add:

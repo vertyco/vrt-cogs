@@ -12,7 +12,7 @@ from redbot.core.utils.mod import is_admin_or_superior
 
 from ..abc import MixinMeta
 from ..common.analytics import record_ticket_claimed
-from ..common.utils import can_close, can_escalate, can_optin, close_ticket, escalate_ticket, get_ticket_owner
+from ..common.utils import can_close, can_escalate, can_optin, close_ticket, escalate_ticket, get_ticket_owner, get_member
 
 LOADING = "https://i.imgur.com/l3p6EMX.gif"
 log = logging.getLogger("red.vrt.tickets.base")
@@ -159,7 +159,7 @@ class BaseCommands(MixinMeta):
         if not user_can_close:
             return await ctx.send(_("You do not have permissions to close this ticket"))
         else:
-            owner = ctx.guild.get_member(int(owner_id))
+            owner = await get_member(self.bot, ctx.guild, int(owner_id))
             if not owner:
                 owner = await self.bot.fetch_user(int(owner_id))
 
@@ -247,7 +247,7 @@ class BaseCommands(MixinMeta):
         await self.save()
 
         if previous_claimer_id and previous_claimer_id != ctx.author.id:
-            previous_claimer = ctx.guild.get_member(previous_claimer_id)
+            previous_claimer = await get_member(self.bot, ctx.guild, previous_claimer_id)
             prev_name = previous_claimer.display_name if previous_claimer else str(previous_claimer_id)
             await ctx.send(
                 _("✅ {claimer} has claimed {channel} (previously claimed by {prev}).").format(
