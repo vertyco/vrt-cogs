@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.19.1
+
+- Fixed the database never being set up when Piccolo was installed the normal way, through Red's Downloader. The step that creates the tables runs Piccolo as a separate program, and that program couldn't find Piccolo in Red's library folder, so it crashed with nothing logged. The play log then failed with `no such table: play`. It now gets the same library folders as the bot, and if that step ever crashes, its error is logged.
+
 ## 0.19.0
 
 A game can now hide itself from some players, and one cog can offer several activities.

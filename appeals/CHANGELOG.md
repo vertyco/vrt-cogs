@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Fixed the database never being set up when Piccolo was installed the normal way, through Red's Downloader. The step that creates the tables runs Piccolo as a separate program, and that program couldn't find Piccolo in Red's library folder, so it crashed with nothing logged. The cog then failed on its first database read with a `no such table` error. It now gets the same library folders as the bot, and if that step ever crashes, its error is logged.
+
 ## 0.5.2
 
 - Approved and denied submissions now show the staff vote tally as a "Votes" field (for example `✅ 3 / ❌ 1`) when vote emojis are enabled. The votes are read off the pending message before it is deleted, leaving out the bot's own reactions; the field is skipped when voting is off or the pending message is gone.

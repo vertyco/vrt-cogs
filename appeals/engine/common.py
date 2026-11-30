@@ -58,6 +58,9 @@ def get_env(cog_instance: commands.Cog | Path, postgres_config: dict = None) -> 
         # Dont want to overwrite the user's config
         env["PICCOLO_CONF"] = "db.piccolo_conf"
     env["APP_NAME"] = get_root(cog_instance).stem
+    # Red puts its Downloader lib folder on its own import path only, so without this a piccolo installed there
+    # can't import itself in the subprocess
+    env["PYTHONPATH"] = os.pathsep.join(sys.path)
     if isinstance(cog_instance, Path):
         env["DB_PATH"] = str(cog_instance / "db.sqlite")
     else:
@@ -84,7 +87,8 @@ async def run_shell(
         res = subprocess.run(
             commands,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            # Merged so a crash's traceback reaches the caller's "Traceback" check instead of being dropped
+            stderr=subprocess.STDOUT,
             shell=is_shell,
             cwd=str(get_root(cog_instance)),
             env=get_env(cog_instance),
