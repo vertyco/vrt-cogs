@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.19.3
+
+- On Linux, a reload no longer fails with "address already in use" when another cog has started a worker process (Python's `multiprocessing`). The worker got a copy of the hub's open port, and closing the hub's own copy left the port taken until the worker exited. Stopping the web server now shuts the port for every copy.
+
 ## 0.19.2
 
 - When a reload leaves the old copy's web server running, the new copy now stops it and takes its port. Before, the new copy failed with "address already in use" and the hub stayed unreachable until the bot restarted. The log says when this happens. A port held by a different program is left alone.

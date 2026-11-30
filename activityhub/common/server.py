@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import os
+import socket
 import time
 import typing as t
 from pathlib import Path
@@ -97,6 +99,23 @@ class HubServer:
         self.port_watch = asyncio.create_task(self.watch_port(host, port))
         log.info("ActivityHub web server listening on %s:%s", host, port)
 
+    def end_listening(self) -> None:
+        """
+        Free the port even when another process holds a copy of the listening socket. A worker another cog forked
+        (multiprocessing) has one, and closing ours alone leaves the port taken until that worker exits
+        """
+        if os.name == "nt":
+            return  # Nothing forks there, and os.dup can't copy a socket
+        for site in self.runner.sites:
+            # aiohttp has no public way from a site to its sockets, and uvloop's stand-ins can't shut down
+            server = getattr(site, "_server", None)
+            for sock in getattr(server, "sockets", None) or ():
+                try:
+                    with socket.socket(fileno=os.dup(sock.fileno())) as copy:
+                        copy.shutdown(socket.SHUT_RDWR)
+                except OSError as e:
+                    log.debug("Couldn't shut down the listening socket: %r", e)
+
     async def stop(self) -> None:
         if self.watchdog:
             self.watchdog.cancel()
@@ -105,6 +124,7 @@ class HubServer:
             self.port_watch.cancel()
             self.port_watch = None
         if self.runner:
+            self.end_listening()
             await self.runner.cleanup()
             self.runner = None
         self.presence.stop()
