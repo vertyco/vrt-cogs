@@ -173,3 +173,31 @@ async def test_a_port_that_cant_reopen_yet_is_tried_again(server, monkeypatch, c
         writer.close()
     finally:
         await server.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_server_an_earlier_copy_left_running_is_stopped(hub, hub_web, caplog):
+    # A reload whose unload never stopped the old copy's server, so it still holds the port
+    port = free_port()
+    orphan = server_module.HubServer(hub, web_dir=hub_web)
+    await orphan.start("127.0.0.1", port)
+    fresh = server_module.HubServer(hub, web_dir=hub_web)
+    try:
+        await fresh.start("127.0.0.1", port)
+        assert fresh.running and not orphan.running
+        assert "left its web server running" in caplog.text
+    finally:
+        await fresh.stop()
+        await orphan.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_normal_reload_stops_nothing_extra(hub, hub_web, caplog):
+    port = free_port()
+    old = server_module.HubServer(hub, web_dir=hub_web)
+    await old.start("127.0.0.1", port)
+    await old.stop()
+    fresh = server_module.HubServer(hub, web_dir=hub_web)
+    await fresh.start("127.0.0.1", port)
+    await fresh.stop()
+    assert "left its web server running" not in caplog.text

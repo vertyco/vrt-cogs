@@ -33,6 +33,9 @@ LAG_WARN_EVERY = 60
 # drops while connecting, and the bot runs on with nobody new able to reach any game
 PORT_CHECK_SECONDS = 0.25
 PORT_RETRY_SECONDS = 5
+# The bot outlives reloads of this cog, so the running server is kept on it. A copy whose unload never stopped its
+# server would otherwise hold the port until the bot restarts
+LIVE_SERVER = "activityhub_server"
 
 
 class HubServer:
@@ -74,6 +77,7 @@ class HubServer:
         await self.rooms.close_all()
 
     async def start(self, host: str, port: int) -> None:
+        await self.stop_orphan()
         self.http = aiohttp.ClientSession(timeout=discord_api.DISCORD_TIMEOUT)
         # No access log: a game page fetches dozens of files, and a line per file buries the bot's log
         runner = web.AppRunner(self.make_app(), access_log=None)
@@ -88,6 +92,7 @@ class HubServer:
             self.http = None
             raise
         self.runner = runner
+        setattr(self.bot, LIVE_SERVER, self)
         self.watchdog = asyncio.create_task(self.watch_lag())
         self.port_watch = asyncio.create_task(self.watch_port(host, port))
         log.info("ActivityHub web server listening on %s:%s", host, port)
@@ -106,6 +111,19 @@ class HubServer:
         if self.http:
             await self.http.close()
             self.http = None
+        if getattr(self.bot, LIVE_SERVER, None) is self:
+            delattr(self.bot, LIVE_SERVER)
+
+    async def stop_orphan(self) -> None:
+        """Stop the server an earlier copy of this cog left running when its unload didn't stop it"""
+        orphan = getattr(self.bot, LIVE_SERVER, None)
+        if orphan is None or orphan is self:
+            return
+        log.warning("An earlier copy of ActivityHub left its web server running, so it was stopped")
+        try:
+            await orphan.stop()
+        except Exception as e:
+            log.error("Couldn't stop the web server an earlier copy of ActivityHub left running", exc_info=e)
 
     async def watch_lag(self) -> None:
         """Warn in the bot's log when the bot froze while players were in live games"""

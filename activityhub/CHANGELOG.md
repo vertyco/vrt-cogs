@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.19.2
+
+- When a reload leaves the old copy's web server running, the new copy now stops it and takes its port. Before, the new copy failed with "address already in use" and the hub stayed unreachable until the bot restarted. The log says when this happens. A port held by a different program is left alone.
+
 ## 0.19.1
 
 - Fixed the database never being set up when Piccolo was installed the normal way, through Red's Downloader. The step that creates the tables runs Piccolo as a separate program, and that program couldn't find Piccolo in Red's library folder, so it crashed with nothing logged. The play log then failed with `no such table: play`. It now gets the same library folders as the bot, and if that step ever crashes, its error is logged.
