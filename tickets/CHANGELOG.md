@@ -1,5 +1,11 @@
 # Tickets Changelog
 
+## v3.9.2
+
+- **Fix**: When the cog loads, a ticket whose owner can't be found in the server is now closed properly, with the reason "Cannot find the member, either they left or the server members intent was turned off". The close posts the usual log and transcript and deletes the channel. Before, these tickets were silently dropped from the cog's records while their channels stayed open, so the cog no longer knew who owned them (this happened to every ticket when the bot ran without the server members intent).
+- **Fix**: Cleaning up after a deleted channel no longer forgets tickets whose owner isn't in the bot's member list. Only tickets whose channel is actually gone get cleaned up.
+- **Fix**: `[p]tickets cleanup` works again (it errored every time).
+
 ## v3.9.1
 
 - **Change**: With no admin log channel set (`[p]tickets escalatedlog`), a closed escalated ticket posts its full log and transcript in the panel's log channel again, like any other ticket. Transcripts are only kept away from support staff once an admin log channel is set.

@@ -44,7 +44,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "3.9.1"
+    __version__ = "3.9.2"
 
     def format_help_for_context(self, ctx):
         helpcmd = super().format_help_for_context(ctx)
@@ -237,6 +237,40 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
         self.initialized = True
         td = (perf_counter() - t1) * 1000
         log.info(f"Tickets initialized in {round(td, 1)}ms")
+
+        for gid, guild_conf in self.db.configs.items():
+            if guild := self.bot.get_guild(gid):
+                await self.close_orphaned_tickets(guild, guild_conf)
+
+    async def close_orphaned_tickets(self, guild: discord.Guild, conf: GuildSettings) -> None:
+        """Close tickets whose owner can't be found in the server (they left, or the members intent is off)."""
+        reason = _("(Auto-Close) Cannot find the member, either they left or the server members intent was turned off")
+        for uid, tickets in list(conf.opened.items()):
+            if guild.get_member(uid):
+                continue
+            try:
+                owner = await self.bot.get_or_fetch_user(uid)
+            except discord.HTTPException as e:
+                log.warning(f"Can't look up ticket owner {uid} in {guild.name} to close their tickets", exc_info=e)
+                continue
+            for channel_id in list(tickets):
+                channel = guild.get_channel_or_thread(channel_id)
+                if not channel or channel_id in self.closing_channels:
+                    continue
+                try:
+                    await close_ticket(
+                        bot=self.bot,
+                        member=owner,
+                        guild=guild,
+                        channel=channel,
+                        conf=conf,
+                        reason=reason,
+                        closedby=self.bot.user.id,
+                        cog=self,
+                    )
+                    log.info(f"Auto-closed ticket {channel_id} in {guild.name}, owner {uid} not found")
+                except Exception as e:
+                    log.error(f"Failed to auto-close ticket {channel_id} for missing owner {uid}", exc_info=e)
 
     async def _init_guild(self, guild: discord.Guild, conf: GuildSettings) -> None:
         """Initialize a guild's ticket system.

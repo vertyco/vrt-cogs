@@ -1023,10 +1023,9 @@ async def prune_invalid_tickets(
 ) -> bool:
     """Prune tickets for channels that no longer exist.
 
-    This function records closing analytics for pruned tickets to maintain
-    accurate statistics when tickets are cleaned up due to:
-    - Member leaving while bot was down
-    - Channel being deleted externally
+    Records closing analytics for pruned tickets so stats stay accurate when a
+    channel is deleted outside the cog. Tickets whose owner is missing but whose
+    channel still exists are left alone: the cog closes those on load instead.
 
     Args:
         guild: The Discord guild
@@ -1047,20 +1046,10 @@ async def prune_invalid_tickets(
     count = 0
 
     for user_id, tickets in list(opened_tickets.items()):
-        member = guild.get_member(user_id)
-        if not member:
-            # Member has left the server - record analytics for all their tickets
-            for channel_id, ticket in tickets.items():
-                count += 1
-                tickets_to_remove.append((user_id, channel_id, ticket))
-                log.info(f"Cleaning up ticket {channel_id} for user {user_id} who left")
-            users_to_remove.append(user_id)
-            continue
-
         if not tickets:
             count += 1
             users_to_remove.append(user_id)
-            log.info(f"Cleaning member {member} for having no tickets opened")
+            log.info(f"Cleaning user {user_id} for having no tickets opened")
             continue
 
         for channel_id, ticket in list(tickets.items()):
@@ -1068,7 +1057,7 @@ async def prune_invalid_tickets(
                 continue
 
             count += 1
-            log.info(f"Ticket channel {channel_id} no longer exists for {member}")
+            log.info(f"Ticket channel {channel_id} no longer exists for user {user_id}")
             tickets_to_remove.append((user_id, channel_id, ticket))
 
             panel = conf.panels.get(ticket.panel)
