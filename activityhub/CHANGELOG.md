@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.19.4
+
+- Games no longer hitch when someone joins or leaves the Activity, including in another voice channel. The menu stays loaded under an open game and shares its page, and it was redrawing and measuring its people lists every time the list changed, which held up the game's next frame. It now skips that while a game is open and catches up when the game closes.
+
 ## 0.19.3
 
 - On Linux, a reload no longer fails with "address already in use" when another cog has started a worker process (Python's `multiprocessing`). The worker got a copy of the hub's open port, and closing the hub's own copy left the port taken until the worker exited. Stopping the web server now shuts the port for every copy.

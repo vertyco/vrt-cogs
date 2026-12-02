@@ -1363,8 +1363,10 @@ function drawPeople(box, shown, build) {
   return true;
 }
 
+// A game covers the menu but shares its page, so redrawing and measuring the hidden lists would stall the game's
+// frames. Closing the game draws the menu again, lists included (gameClosed)
 function peopleChanged() {
-  if (!page.state) {
+  if (!page.state || page.host.frame) {
     return;
   }
   updateBubbles();
