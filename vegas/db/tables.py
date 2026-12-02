@@ -74,6 +74,25 @@ class HoldemStack(Table):
     amount = BigInt(default=0, help_text="Credits at a Hold'em table: the stack when the last hand started or ended")
 
 
+class Ledger(Table):
+    """Every credit the casino moved, and every real Hold'em hand, one row each. Row ids follow the order of the bank
+    changes. A Hold'em hand row has stack columns and no bank columns"""
+
+    id: Serial
+    at = Real(index=True, help_text="Unix time")
+    scope = BigInt(index=True)
+    guild_id = BigInt(help_text="The server it happened in, 0 when unknown")
+    user_id = BigInt(index=True)
+    game = Varchar(length=16, help_text="Empty for a release of pending credits")
+    action = Varchar(length=16)
+    amount = BigInt(help_text="Credits moved; for a hand, the stack's change, negative for a loss")
+    bank_before = BigInt(null=True, default=None)
+    bank_after = BigInt(null=True, default=None)
+    stack_before = BigInt(null=True, default=None)
+    stack_after = BigInt(null=True, default=None)
+    note = Varchar(length=64, default="")
+
+
 TABLES: list[type[Table]] = sort_table_classes(
-    [BotState, CasinoSettings, GameSettings, Membership, Player, PlayerGame, HoldemStack]
+    [BotState, CasinoSettings, GameSettings, Membership, Player, PlayerGame, HoldemStack, Ledger]
 )

@@ -1,5 +1,12 @@
 # Vegas Changelog
 
+## 0.6.0
+
+- Vegas now keeps a money log. Every bet, win, refund, held win, release, buy-in, top-up and cash-out is saved with the player's bank balance just before and just after, and each real Hold'em hand saves every player's chips before and after. A cash-out says why the player left: stood up, disconnected, table closed, or paid back after a crash. Rows are kept for 90 days.
+- New `[p]vegas history <player>` for admins (the bot owner in global mode) lists a player's log, newest first, with page buttons. Where their balance changed outside Vegas between two rows, a warning line shows how much and when. With a shared bank but a separate casino per server, moves in another server's casino show as one "Vegas, another server" line instead of a warning.
+- When `[p]vegas resetuser` with Everything deletes a player's held winnings, the log saves a `wiped` row naming the amount and the admin, so the history shows where they went.
+- The log is the `ledger` table in the cog's database; the README lists its columns and two example queries.
+
 ## 0.5.9
 
 - Fixed the database never being set up when Piccolo was installed the normal way, through Red's Downloader. The step that creates the tables runs Piccolo as a separate program, and that program couldn't find Piccolo in Red's library folder, so it crashed with nothing logged. The cog then failed on its first database read with a `no such table` error. It now gets the same library folders as the bot, and if that step ever crashes, its error is logged.

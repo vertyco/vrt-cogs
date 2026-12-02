@@ -31,6 +31,37 @@ Global mode needs Red's bank to be global, and only the bot owner can switch it.
 
 The bot decides every card, roll, flip and wheel spin with a secure random source, and checks and pays every bet. At Slots it draws every reel's stop, and the lever's pull only changes how the reels spin, never where they stop. The page only animates what the bot decided, so a changed page can't change an outcome or a payout. At the Hold'em table each player's cards are sent only to them until the showdown, so no page, a watcher's included, ever holds another player's secret cards.
 
+## Money log
+
+Vegas saves every credit it moves: each bet, win, refund, held win, release, buy-in, top-up and cash-out, with the player's bank balance just before and just after. Each real Hold'em hand adds one row per player with their chips before and after, since chips won and lost at a table never touch the bank. Rows are kept for 90 days.
+
+`[p]vegas history <player>` (admins, or the bot owner in global mode) lists one player's rows, newest first, with page buttons. When one row ends on a balance the next row doesn't start from, the difference moved outside Vegas (another cog, an admin's `[p]bank set`), and a warning line shows how much and between which times. If a log row ever fails to save, its move leaves the same kind of gap; the bot's log then has a `Couldn't log player <id>` error with that move's amount and balances, so check it before calling a gap someone else's doing. BankEvents with ExtendedEconomy's log shows every bank change on the bot; this log says which ones were Vegas and why.
+
+For scripts and agents, the log is the `ledger` table in `<Red data folder>/cogs/Vegas/db.sqlite`:
+
+| Column | What it holds |
+|---|---|
+| `id` | Row order; follows the order of the player's bank changes |
+| `at` | Unix time (`datetime(at, 'unixepoch')` reads it as UTC) |
+| `scope` | The casino the row belongs to: a server id, or 0 in global mode |
+| `guild_id` | The server it happened in, 0 when unknown |
+| `user_id` | The player's Discord id |
+| `game` | `allin`, `blackjack`, `coin`, `craps`, `cups`, `dice`, `double`, `hilo`, `holdem`, `slots`, `war`; empty for a release |
+| `action` | `bet`, `extra bet`, `win`, `returned`, `held`, `released`, `buy-in`, `top-up`, `cash-out`, `hand`, `wiped` (held winnings deleted by `[p]vegas resetuser`) |
+| `amount` | Credits moved; for a `hand`, the change in chips (negative is a loss) |
+| `bank_before`, `bank_after` | Bank balance around the move; empty for a `hand` or `wiped` |
+| `stack_before`, `stack_after` | Hold'em chips around a `hand`; empty otherwise |
+| `note` | Why, when the action doesn't say: `payout limit`, `bank full`, `stood up`, `disconnected`, `table closed`, `crash refund`, `refund`, `war bet`, `won`, a result like `push` or `surrender`, or `reset by <admin>` |
+
+```sql
+-- One player's last day
+SELECT datetime(at, 'unixepoch') AS time, game, action, amount, bank_before, bank_after, stack_before, stack_after, note
+FROM ledger WHERE user_id = 123456789012345678 AND at > strftime('%s', 'now', '-1 day') ORDER BY id;
+
+-- Wins held as pending credits
+SELECT datetime(at, 'unixepoch') AS time, user_id, game, amount, note FROM ledger WHERE action = 'held' ORDER BY id DESC LIMIT 50;
+```
+
 ## What changed from the original
 
 - **War.** Surrender now returns half the bet, where it used to return nothing. Going to war now takes the second bet it promised, and a win pays the stake with the multiplier plus the war bet back.

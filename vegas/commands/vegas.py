@@ -9,10 +9,12 @@ from redbot.core.utils.chat_formatting import humanize_number
 from ..abc import MixinMeta
 from ..common.catalog import CREDIT
 from ..common.info import casino_info, player_stats, tiers
+from ..common.ledger import HISTORY_ROWS, WIPED, history_lines
 from ..views.choose import ask, confirm
+from ..views.dynamic_menu import DynamicMenu
 from ..views.tiers import Designer, TierReader
 from .checks import manager, ready
-from .embeds import info_embed, stats_embed
+from .embeds import history_pages, info_embed, stats_embed
 
 _ = Translator("Vegas", __file__)
 
@@ -120,6 +122,29 @@ class VegasCommands(MixinMeta):
             allowed_mentions=discord.AllowedMentions(users=[player]),
         )
 
+    @vegas_group.command(name="history")
+    @manager()
+    async def vegas_history(self, ctx: commands.Context, *, player: discord.User):
+        """Show a player's Vegas money history: their newest 1000 moves from the last 90 days
+
+        Every bet, win, refund, held win, buy-in, cash-out and Hold'em hand, with their balance before and after. A
+        warning line marks where their balance changed outside Vegas.
+        """
+        # A shared bank links every server's moves; a server's own bank only its own
+        guild_id = None if await self.bank.is_global() else ctx.guild.id
+        rows = await self.store.ledger(player.id, guild_id, HISTORY_ROWS)
+        if not rows:
+            await ctx.send(_("No Vegas history for {name} in the last 90 days.").format(name=player.display_name))
+            return
+        everywhere = await self.store.global_mode()
+
+        def shown(row) -> bool:
+            # Rows with no known server are shown everywhere, since they can't be placed
+            return everywhere or row.guild_id in (ctx.guild.id, 0)
+
+        pages = history_pages(player.display_name, history_lines(rows, shown))
+        await DynamicMenu(ctx, pages).refresh()
+
     @vegas_group.command(name="resetuser")
     @manager()
     async def vegas_resetuser(self, ctx: commands.Context, *, player: discord.Member):
@@ -129,7 +154,12 @@ class VegasCommands(MixinMeta):
         what = await ask(ctx, question, player_resets(), danger=("all",))
         if what is None:
             return
-        await self.store.reset_player(scope, player.id, what)
+        async with self.money.lock(scope, player.id):
+            # Everything deletes the player's row, held winnings included, so the money log says where they went
+            pending = (await self.store.player(scope, player.id)).pending if what == "all" else 0
+            await self.store.reset_player(scope, player.id, what)
+            if pending > 0:
+                await self.money.record(scope, player, "", WIPED, pending, None, None, f"reset by {ctx.author.name}")
         await self.refresh(scope)
         text = _("{admin} reset {player}: {what}.")
         await ctx.send(

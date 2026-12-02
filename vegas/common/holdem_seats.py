@@ -13,6 +13,7 @@ from redbot.core.i18n import Translator
 
 from .catalog import HOLDEM
 from .games.holdem import Action
+from .ledger import CRASH_REFUND, DISCONNECTED, STOOD_UP, TABLE_CLOSED, TOP_UP
 from .money import CashOut, Money
 from .store import Store
 from .table import Closed
@@ -227,16 +228,20 @@ class HoldemSeats:
         room = (await self.stakes())[3] - seat.real
         if room < 1:
             return _("Your stack is already at the Max.")
-        return await self.cog.money.buy_in(await self.floor.scope(), seat.member, HOLDEM, amount, 1, room)
+        scope = await self.floor.scope()
+        return await self.cog.money.buy_in(scope, seat.member, HOLDEM, amount, 1, room, action=TOP_UP)
 
     async def stand(self, conn) -> None:
         async with self.lock:
             if (seat := self.seat_of(conn.ctx.author.id)) is not None:
                 await self.get_up(seat)
 
-    async def get_up(self, seat: "Seat") -> None:
+    async def get_up(self, seat: "Seat", note: str = STOOD_UP) -> None:
         """Stands a player up: at once between hands or when they aren't dealt in. Otherwise they leave when the hand
-        ends, and every turn they have left folds straight away. Callers hold the lock"""
+        ends, and every turn they have left folds straight away. note is why, for the money log. Callers hold the
+        lock"""
+        # The first reason stays: standing up mid-hand, then dropping before it ends, is still standing up
+        seat.exit_note = seat.exit_note or note
         user_id = seat.member.id
         await self.answer_offer(user_id, False)
         if not self.in_hand(seat):
@@ -263,20 +268,21 @@ class HoldemSeats:
             # Only a seat with credits owns the saved row: a stack that reaches 0 has its row deleted when the hand is
             # saved, so a seat without credits must leave alone a row kept for another table or a restart. A cancel
             # can't land between deleting the row and paying it
-            text = await asyncio.shield(self.pay_out(seat.scope, member, amount, closed))
+            note = seat.exit_note or STOOD_UP
+            text = await asyncio.shield(self.pay_out(seat.scope, member, amount, closed, note))
         if text:
             await self.tell(member.id, {"t": "notice", "text": text})
         await self.cog.send_me(self.floor, member)
         await self.show_empty(seat.number)
 
-    async def pay_out(self, scope: int, member, amount: int, closed: bool) -> str | None:
-        """Deletes the seat's saved row, then cashes the stack out and words the player's notice. A failed cash-out is
-        logged with its amount"""
+    async def pay_out(self, scope: int, member, amount: int, closed: bool, note: str) -> str | None:
+        """Deletes the seat's saved row, then cashes the stack out and words the player's notice. note is why they
+        left, for the money log. A failed cash-out is logged with its amount"""
         await self.cog.store.save_stack(scope, self.floor.guild.id, member.id, 0)
         # Sitting back down within 30 minutes takes at least this much
         self.cog.money.note_left(scope, member.id, amount)
         try:
-            paid = await self.cog.money.cash_out(scope, member, amount)
+            paid = await self.cog.money.cash_out(scope, member, amount, note=note)
         except Exception as e:
             log.exception("Player %s's Hold'em stack of %s couldn't be cashed out", member.id, amount, exc_info=e)
             return None
@@ -298,8 +304,10 @@ class HoldemSeats:
         await self.push()
 
     async def unseat_all(self, closed: bool = False) -> None:
-        """Everyone stands up and is cashed out. Callers hold the lock"""
+        """Everyone stands up and is cashed out, because the table is closing. Callers hold the lock"""
         for seat in self.humans():
+            # A player who already chose to stand up, or dropped, keeps that reason in the money log
+            seat.exit_note = seat.exit_note or TABLE_CLOSED
             try:
                 await self.unseat(seat, closed)
             except Exception as e:
@@ -351,7 +359,7 @@ class HoldemSeats:
             async with self.lock:
                 seat = self.seat_of(user_id)
                 if seat is not None and not self.is_here(user_id):
-                    await self.get_up(seat)
+                    await self.get_up(seat, DISCONNECTED)
         except Exception as e:
             log.exception("Couldn't free player %s's seat after they left", user_id, exc_info=e)
         # The held seat kept the window's floor open; with nobody back, it can go now
@@ -430,7 +438,7 @@ async def pay_back(store: Store, money: Money, row, owner) -> CashOut | None:
     None when the payment failed, which is logged"""
     await store.save_stack(row.scope, row.guild_id, row.user_id, 0)
     try:
-        return await money.cash_out(row.scope, owner, row.amount)
+        return await money.cash_out(row.scope, owner, row.amount, note=CRASH_REFUND)
     except Exception as e:
         log.exception("Player %s's saved Hold'em stack of %s couldn't be paid", row.user_id, row.amount, exc_info=e)
         return None

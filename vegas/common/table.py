@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from redbot.core.i18n import Translator
 
+from .ledger import REFUND
 from .money import Terms
 
 _ = Translator("Vegas", __file__)
@@ -416,7 +417,7 @@ class Table:
                 if bet.settled:
                     continue
                 try:
-                    await self.cog.money.give_back(bet.terms.scope, bet.member, bet.amount)
+                    await self.cog.money.give_back(bet.terms.scope, bet.member, bet.amount, game=self.game, note=REFUND)
                 except Exception as e:
                     log.exception("Couldn't refund %s's bet of %s", bet.member.id, bet.amount, exc_info=e)
                     continue
@@ -496,7 +497,7 @@ class Table:
             paid = await money.win(bet.member, self.game, win_amount, bet.terms, returned=returned)
             payout, bonus, held, balance = paid.total, paid.bonus, paid.held, paid.balance
         else:
-            balance = await money.give_back(bet.terms.scope, bet.member, give_back)
+            balance = await money.give_back(bet.terms.scope, bet.member, give_back, game=self.game, note=outcome)
             payout = give_back
         bet.settled, bet.outcome, bet.payout = True, outcome, payout
         await self.tell(

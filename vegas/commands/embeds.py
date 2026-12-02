@@ -116,3 +116,12 @@ def tier_embed(tier: dict) -> discord.Embed:
     embed.add_field(name=_("Requirements"), value="\n".join(needs) or _("None: open to everyone"))
     embed.set_footer(text=tiers_explained())
     return embed
+
+
+def history_pages(name: str, lines: list[str], per_page: int = 15) -> list[discord.Embed]:
+    """A player's money log lines on pages, newest first. No footer, so the menu adds the page numbers"""
+    title = _("Vegas history: {name} (newest first)").format(name=name)
+    return [
+        discord.Embed(title=title, description="\n".join(lines[start : start + per_page]), color=0x0B4424)
+        for start in range(0, len(lines), per_page)
+    ]

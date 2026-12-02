@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from redbot.core.i18n import Translator
 
+from ..db.tables import Ledger
 from .catalog import HOLDEM
 from .games import holdem_cpu
 from .games.cards import Card, Deck
@@ -20,6 +21,7 @@ from .games.holdem_cpu import Spot
 from .games.poker import HandRank, describe
 from .holdem_dealer import play_hand
 from .holdem_seats import HoldemSeats, buy_in_range
+from .ledger import HAND, WON_POT
 from .table import Closed, Table
 
 _ = Translator("Vegas", __file__)
@@ -48,6 +50,7 @@ class Seat:
     post: bool = False  # chose to pay a big blind to play the next hand
     timeouts: int = 0
     leaving: bool = False  # stands up when the hand ends
+    exit_note: str = ""  # why they stood up, for the money log
 
     @property
     def cpu(self) -> bool:
@@ -347,9 +350,37 @@ class HoldemTable(HoldemSeats, Table):
         guild_id = self.floor.guild.id
         await self.cog.store.save_stacks([(seat.scope, guild_id, seat.member.id, seat.real) for seat in people])
         # Saved, so the hand is settled: a stats failure can no longer take these stacks back to the hand's start
-        self.start = {}
+        start, self.start = self.start, {}
+        # Logged before the stats, so a stats failure can't drop the hand from the money log
+        await self.log_hand(people, start, winners)
         for seat in people:
             await self.cog.money.count_hand(seat.scope, seat.member.id, HOLDEM, seat.number in winners)
+
+    async def log_hand(self, people: list[Seat], start: dict[int, int], winners: set[int]) -> None:
+        """One money log row per real player: their stack when the hand started and now. A failed write is logged and
+        never touches the saved hand"""
+        try:
+            at = self.cog.money.clock()
+            rows = [
+                Ledger(
+                    at=at,
+                    scope=seat.scope,
+                    guild_id=self.floor.guild.id,
+                    user_id=seat.member.id,
+                    game=HOLDEM,
+                    action=HAND,
+                    amount=seat.real - start[seat.number],
+                    stack_before=start[seat.number],
+                    stack_after=seat.real,
+                    note=WON_POT if seat.number in winners else "",
+                )
+                for seat in people
+                if seat.number in start
+            ]
+            await self.cog.store.add_ledger(*rows)
+        except Exception as e:
+            stacks = {seat.member.id: (start.get(seat.number), seat.real) for seat in people}
+            log.exception("Couldn't log a Hold'em hand; player id: (stack before, after) %s", stacks, exc_info=e)
 
     async def announce(self, hand: Hand, awards: list[Award], ranks: dict[int, HandRank]) -> None:
         """Who won what. The best five cards show only for winners whose hands were shown"""

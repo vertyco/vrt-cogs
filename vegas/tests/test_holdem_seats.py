@@ -655,10 +655,10 @@ async def test_nobody_stands_up_without_being_asked_when_a_buy_in_meets_the_next
     taking, release = asyncio.Event(), asyncio.Event()
     buy_in = host.money.buy_in
 
-    async def slow_buy_in(*args):
+    async def slow_buy_in(*args, **kwargs):
         taking.set()
         await release.wait()
-        return await buy_in(*args)
+        return await buy_in(*args, **kwargs)
 
     # The next hand's preparation waits until Ann's buy-in is under way
     reached, gate, asked = asyncio.Event(), asyncio.Event(), []
@@ -897,9 +897,9 @@ async def test_the_casino_opens_only_after_saved_stacks_are_returned(store, monk
     opened_at_payout = []
     cash_out = money.cash_out
 
-    async def paying(scope, who, amount):
+    async def paying(scope, who, amount, note=""):
         opened_at_payout.append(casino.ready.is_set())
-        return await cash_out(scope, who, amount)
+        return await cash_out(scope, who, amount, note=note)
 
     money.cash_out = paying
     try:

@@ -4,7 +4,7 @@ import asyncio
 
 from piccolo.engine.sqlite import TransactionType
 
-from ..db.tables import BotState, CasinoSettings, GameSettings, HoldemStack, Membership, Player, PlayerGame
+from ..db.tables import BotState, CasinoSettings, GameSettings, HoldemStack, Ledger, Membership, Player, PlayerGame
 from .catalog import CASINO_DEFAULTS, GAME_DEFAULTS, GAMES, SLOTS
 from .games.slots import after_win, fed, seed, share
 
@@ -195,6 +195,23 @@ class Store:
         row = await HoldemStack.objects().where(where).first()
         return row.amount if row else 0
 
+    # ---------- The money log ----------
+
+    async def add_ledger(self, *entries: Ledger) -> None:
+        if entries:
+            await Ledger.insert(*entries)
+
+    async def ledger(self, user_id: int, guild_id: int | None, limit: int) -> list[Ledger]:
+        """A player's newest rows, oldest first. guild_id None reads every server's rows"""
+        where = Ledger.user_id == user_id
+        if guild_id is not None:
+            where &= Ledger.guild_id == guild_id
+        rows = await Ledger.objects().where(where).order_by(Ledger.id, ascending=False).limit(limit)
+        return rows[::-1]
+
+    async def prune_ledger(self, before: float) -> None:
+        await Ledger.delete().where(Ledger.at < before)
+
     # ---------- Memberships ----------
 
     async def memberships(self, scope: int) -> list[Membership]:
@@ -300,10 +317,11 @@ class Store:
 
     async def wipe(self) -> None:
         """Everything, in every scope, including global mode"""
-        for table in (PlayerGame, Player, Membership, GameSettings, CasinoSettings, BotState):
+        for table in (Ledger, PlayerGame, Player, Membership, GameSettings, CasinoSettings, BotState):
             await table.delete(force=True)
 
     async def delete_user(self, user_id: int) -> None:
         await PlayerGame.delete().where(PlayerGame.user_id == user_id)
         await Player.delete().where(Player.user_id == user_id)
         await HoldemStack.delete().where(HoldemStack.user_id == user_id)
+        await Ledger.delete().where(Ledger.user_id == user_id)

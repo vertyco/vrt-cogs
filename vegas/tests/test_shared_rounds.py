@@ -143,8 +143,8 @@ async def test_war_bet_comes_back_when_the_table_closes_mid_war(seat):
     money = host.money
     taken = money.extra
 
-    async def extra_then_close(*args):
-        paid = await taken(*args)
+    async def extra_then_close(*args, **kwargs):
+        paid = await taken(*args, **kwargs)
         table.closing.set()
         return paid
 

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import time
 import typing as t
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from redbot.core.i18n import Translator
 from ..db.tables import Membership, Player
 from .catalog import COLORS
 from .edits import MAX_NUMBER
+from .ledger import KEEP_SECONDS, PRUNE_EVERY
 from .store import Store
 
 _ = Translator("Vegas", __file__)
@@ -131,7 +133,8 @@ def best(tiers: list[Membership]) -> Membership | None:
 
 
 class Updater:
-    """Every 5 minutes, gives each player the best tier they qualify for, skipping tiers given by hand"""
+    """Every 5 minutes, gives each player the best tier they qualify for, skipping tiers given by hand. Once a day it
+    also clears money log rows past their keep time"""
 
     def __init__(self, bot, store: Store, bank, on_change: t.Callable[[int, set[int]], t.Awaitable] | None = None):
         self.bot = bot
@@ -141,6 +144,8 @@ class Updater:
         self.on_change = on_change
         # Set when the cog unloads: the loop stops between passes, never in the middle of a database write
         self.stopping = asyncio.Event()
+        # When money log rows older than KEEP_SECONDS were last deleted
+        self.pruned_at = 0.0
 
     async def run_forever(self) -> None:
         while not await self.stops_within(UPDATE_EVERY):
@@ -149,6 +154,17 @@ class Updater:
             except Exception as e:
                 # A failed pass is logged, and the loop carries on with the next one
                 log.error("Membership update failed", exc_info=e)
+            try:
+                await self.prune()
+            except Exception as e:
+                log.error("Money log cleanup failed", exc_info=e)
+
+    async def prune(self) -> None:
+        """Once a day, deletes money log rows older than KEEP_SECONDS"""
+        if time.time() - self.pruned_at < PRUNE_EVERY:
+            return
+        self.pruned_at = time.time()
+        await self.store.prune_ledger(self.pruned_at - KEEP_SECONDS)
 
     async def stops_within(self, seconds: float) -> bool:
         """Waits out the interval, ending early if the cog unloads. True when it unloaded"""

@@ -11,8 +11,9 @@ from redbot.core import bank
 from redbot.core.errors import BalanceTooHigh
 from redbot.core.i18n import Translator
 
-from ..db.tables import Player
-from .catalog import GAME_NAMES, NO_BET_RANGE, NO_MULTIPLIER
+from ..db.tables import Ledger, Player
+from .catalog import GAME_NAMES, HOLDEM, NO_BET_RANGE, NO_MULTIPLIER
+from .ledger import BANK_FULL, BET, BUY_IN, CASH_OUT, EXTRA, HELD, PAYOUT_LIMIT, RELEASED, RETURNED, WAR_BET, WIN
 from .memberships import perks_for
 from .store import Store
 
@@ -187,6 +188,49 @@ class Money:
         perks = await perks_for(self.store, scope, user_id)
         return Terms(scope, game.multiplier or 0, perks.bonus, casino.limit_on, casino.limit_amount)
 
+    async def record(
+        self,
+        scope: int,
+        member,
+        game: str,
+        action: str,
+        amount: int,
+        before: int | None,
+        after: int | None,
+        note: str = "",
+    ) -> None:
+        """Writes one money log row. Callers hold the player's lock, so row ids follow the order of their bank changes.
+        A failed write is logged and never stops the move it records"""
+        try:
+            guild = getattr(member, "guild", None)
+            row = Ledger(
+                at=self.clock(),
+                scope=scope,
+                # A plain user (a global bank's crash refund) has no server; a server's own casino scope is its id
+                guild_id=guild.id if guild is not None else scope,
+                user_id=member.id,
+                game=game,
+                action=action,
+                amount=amount,
+                bank_before=before,
+                bank_after=after,
+                note=note,
+            )
+            await self.store.add_ledger(row)
+        except Exception as e:
+            log.exception(
+                "Couldn't log player %s's %s %s of %s (scope %s, bank %s -> %s, note %r)",
+                member.id,
+                game,
+                action,
+                amount,
+                scope,
+                before,
+                after,
+                note,
+                exc_info=e,
+            )
+
     async def stake(self, scope: int, member, key: str, amount: int, choice_problem: str | None = None) -> str | None:
         """Takes the bet when every check passes, counts the game as played and starts its cooldown.
         Returns the problem instead when one fails"""
@@ -194,16 +238,20 @@ class Money:
             problem = await self.problem(scope, member, key, amount, choice_problem)
             if problem:
                 return problem
+            before = await self.bank.balance(member)
             await self.bank.withdraw(member, amount)
+            await self.record(scope, member, key, BET, amount, before, await self.bank.balance(member))
             row = await self.store.player_game(scope, member.id, key)
             row.played += 1
             row.played_at = self.clock()
             await row.save()
         return None
 
-    async def buy_in(self, scope: int, member, key: str, amount: int, low: int, high: int) -> str | None:
-        """Takes a poker buy-in out of the bank. No cooldown and no max bet boost. Returns the problem instead
-        when one fails"""
+    async def buy_in(
+        self, scope: int, member, key: str, amount: int, low: int, high: int, action: str = BUY_IN
+    ) -> str | None:
+        """Takes a poker buy-in or top-up (action says which) out of the bank. No cooldown and no max bet boost.
+        Returns the problem instead when one fails"""
         async with self.lock(scope, member.id):
             if problem := await self.access_problem(scope, member, key):
                 return problem
@@ -211,17 +259,24 @@ class Money:
                 return _("Buy-ins here are {low} to {high}.").format(low=low, high=high)
             if not await self.bank.can_spend(member, amount):
                 return _("You don't have enough credits for that buy-in.")
+            before = await self.bank.balance(member)
             await self.bank.withdraw(member, amount)
+            await self.record(scope, member, key, action, amount, before, await self.bank.balance(member))
         return None
 
-    async def cash_out(self, scope: int, member, amount: int) -> CashOut:
-        """Returns a poker stack to the bank. What a full bank can't hold becomes pending credits"""
+    async def cash_out(self, scope: int, member, amount: int, note: str = "") -> CashOut:
+        """Returns a poker stack to the bank. What a full bank can't hold becomes pending credits. note says why the
+        player left, for the money log"""
         async with self.lock(scope, member.id):
+            before = await self.bank.balance(member)
             paid = min(amount, await self.bank.room(member))
             held = amount - paid
-            balance = await self.bank.deposit(member, paid) if paid else await self.bank.balance(member)
+            balance = await self.bank.deposit(member, paid) if paid else before
+            # Logged even when a full bank takes nothing, so the row still says why the player left
+            await self.record(scope, member, HOLDEM, CASH_OUT, paid, before, balance, note)
             if held:
                 await self.store.add_pending(scope, member.id, held)
+                await self.record(scope, member, HOLDEM, HELD, held, balance, balance, BANK_FULL)
         return CashOut(paid=paid, held=held, balance=balance)
 
     async def count_hand(self, scope: int, user_id: int, key: str, won: bool) -> None:
@@ -240,20 +295,26 @@ class Money:
         amount, when = self.left.get((scope, user_id), (0, 0.0))
         return amount if self.clock() - when < RATHOLE_SECONDS else 0
 
-    async def extra(self, scope: int, member, amount: int) -> bool:
+    async def extra(self, scope: int, member, amount: int, game: str = "") -> bool:
         """A second stake mid-round (Blackjack's double, War's war bet). False when the player can't cover it"""
         async with self.lock(scope, member.id):
             if not await self.bank.can_spend(member, amount):
                 return False
+            before = await self.bank.balance(member)
             await self.bank.withdraw(member, amount)
+            await self.record(scope, member, game, EXTRA, amount, before, await self.bank.balance(member))
         return True
 
-    async def give_back(self, scope: int, member, amount: int) -> int:
-        """Returns a stake as it was: a push, a surrender's half, or a refund. Not a win"""
+    async def give_back(self, scope: int, member, amount: int, game: str = "", note: str = "") -> int:
+        """Returns a stake as it was: a push, a surrender's half, or a refund. Not a win. note says which, for the
+        money log; nothing is logged when nothing comes back"""
         async with self.lock(scope, member.id):
-            if amount > 0:
-                return await self.bank.deposit(member, amount)
-            return await self.bank.balance(member)
+            before = await self.bank.balance(member)
+            if amount <= 0:
+                return before
+            after = await self.bank.deposit(member, amount)
+            await self.record(scope, member, game, RETURNED, amount, before, after, note)
+            return after
 
     async def win(self, member, key: str, amount: int, terms: Terms, returned: int = 0) -> Payout:
         """Pays a win under the terms its bet was placed with. amount is what the original multiplied: the stake, or
@@ -269,13 +330,18 @@ class Money:
             row.won += 1
             await row.save()
             held = terms.limit_on and total > terms.limit_amount
+            before = await self.bank.balance(member)
             if held:
                 await self.store.add_pending(terms.scope, member.id, total)
-                balance = await self.bank.balance(member)
+                balance = before
+                await self.record(terms.scope, member, key, HELD, total, before, balance, PAYOUT_LIMIT)
             else:
                 balance = await self.bank.deposit(member, total)
+                await self.record(terms.scope, member, key, WIN, total, before, balance)
             if returned:
-                balance = await self.bank.deposit(member, returned)
+                after = await self.bank.deposit(member, returned)
+                await self.record(terms.scope, member, key, RETURNED, returned, balance, after, WAR_BET)
+                balance = after
         return Payout(total=total, bonus=bonus, held=held, returned=returned, balance=balance)
 
     async def release(self, scope: int, member) -> tuple[int, str | None]:
@@ -287,6 +353,8 @@ class Money:
                 return 0, _("They don't have any credits pending.")
             if not await self.bank.can_receive(member, amount):
                 return amount, _("That would put them over the bank's maximum balance, so it stays pending.")
-            await self.bank.deposit(member, amount)
+            before = await self.bank.balance(member)
+            after = await self.bank.deposit(member, amount)
             await Player.update({Player.pending: Player.pending - amount}).where(Player.id == player.id)
+            await self.record(scope, member, "", RELEASED, amount, before, after)
         return amount, None

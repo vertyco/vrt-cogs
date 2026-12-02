@@ -9,6 +9,7 @@ from redbot.core.i18n import Translator
 from .games import blackjack, simple, slots
 from .games.cards import Deck, hand_total, war_value
 from .holdem_table import HoldemTable
+from .ledger import REFUND
 from .table import PACE, Bet, Closed, Table, player_view
 
 _ = Translator("Vegas", __file__)
@@ -221,7 +222,9 @@ class WarTable(Table):
         at_war = []
         for user_id in tied:
             bet = self.bets[user_id]
-            if moves[user_id] == "war" and await self.cog.money.extra(bet.terms.scope, bet.member, bet.amount):
+            if moves[user_id] == "war" and await self.cog.money.extra(
+                bet.terms.scope, bet.member, bet.amount, game=self.game
+            ):
                 # The war bet is part of the stake now, so a refund covers both
                 bet.amount *= 2
                 self.hands[user_id]["status"] = "war"
@@ -423,7 +426,7 @@ class BlackjackTable(Table):
 
     async def double(self, user_id: int) -> bool:
         bet = self.bets[user_id]
-        if not await self.cog.money.extra(bet.terms.scope, bet.member, bet.amount):
+        if not await self.cog.money.extra(bet.terms.scope, bet.member, bet.amount, game=self.game):
             await self.tell(user_id, {"t": "notice", "text": _("You can't cover a double.")})
             return False
         bet.amount *= 2
@@ -560,7 +563,7 @@ class AllInTable(Table):
         if bet.settled:
             return
         try:
-            await self.cog.money.give_back(bet.terms.scope, bet.member, bet.amount)
+            await self.cog.money.give_back(bet.terms.scope, bet.member, bet.amount, game=self.game, note=REFUND)
         except Exception as e:
             log.exception("Couldn't refund %s's pull of %s", bet.member.id, bet.amount, exc_info=e)
             return
