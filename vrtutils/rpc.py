@@ -470,8 +470,13 @@ class RPCMethods(MixinMeta, ABC):
         options: list,
         target_user_id: int = None,
         timeout_seconds: int = 3600,
+        secret: bool = False,
     ) -> dict:
         """Post an interactive question to a channel and return an ask_id to poll.
+
+        secret=True: a typed answer is never shown in the channel, and
+        rpc_get_ask_answer hands it out once, then forgets it. options may be empty
+        for a pure "Enter..." box.
 
         One button per option plus an 'Other...' free-text button. Answers land
         in self.pending_asks; poll with rpc_get_ask_answer. If target_user_id is
@@ -503,6 +508,7 @@ class RPCMethods(MixinMeta, ABC):
             options=options,
             target_user_id=target_user_id,
             timeout_seconds=int(timeout_seconds),
+            secret=bool(secret),
         )
         try:
             message = await channel.send(embed=embed, view=view)
@@ -522,6 +528,7 @@ class RPCMethods(MixinMeta, ABC):
             "by_user_id": None,
             "ts": None,
             "timed_out": False,
+            "secret": bool(secret),
         }
         return {"ok": True, "ask_id": ask_id, "message_id": message.id, "channel_id": channel.id}
 
@@ -530,6 +537,9 @@ class RPCMethods(MixinMeta, ABC):
         record = self.pending_asks.get(str(ask_id))
         if record is None:
             return {"ok": False, "error": "unknown ask_id"}
+        if record.get("secret") and record["answered"]:
+            # Hand a secret out once, then drop it from memory.
+            self.pending_asks.pop(str(ask_id), None)
         return {
             "ok": True,
             "answered": record["answered"],

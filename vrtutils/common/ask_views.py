@@ -7,11 +7,11 @@ class AskCustomModal(discord.ui.Modal):
     """Free-text answer for the 'Other...' button on an operator question."""
 
     def __init__(self, view: "AskOperatorView"):
-        super().__init__(title="Your answer")
+        super().__init__(title="Enter value" if view.secret else "Your answer")
         self.view = view
         self.answer = discord.ui.TextInput(
-            label="Your answer",
-            style=discord.TextStyle.paragraph,
+            label="Value (hidden from the channel)" if view.secret else "Your answer",
+            style=discord.TextStyle.short if view.secret else discord.TextStyle.paragraph,
             required=True,
         )
         self.add_item(self.answer)
@@ -34,8 +34,10 @@ class AskOperatorView(discord.ui.View):
         options: list,
         target_user_id: int = None,
         timeout_seconds: int = 3600,
+        secret: bool = False,
     ):
         super().__init__(timeout=timeout_seconds)
+        self.secret = bool(secret)
         self.pending_asks = pending_asks
         self.ask_id = ask_id
         self.target_user_id = int(target_user_id) if target_user_id else None
@@ -44,7 +46,8 @@ class AskOperatorView(discord.ui.View):
             button = discord.ui.Button(label=str(idx), style=discord.ButtonStyle.primary)
             button.callback = self._make_callback(str(option))
             self.add_item(button)
-        other = discord.ui.Button(label="Other...", style=discord.ButtonStyle.grey)
+        other_label = "Enter..." if self.secret and not options else "Other..."
+        other = discord.ui.Button(label=other_label, style=discord.ButtonStyle.grey)
         other.callback = self._other_callback
         self.add_item(other)
 
@@ -79,7 +82,9 @@ class AskOperatorView(discord.ui.View):
         embed = None
         if interaction.message and interaction.message.embeds:
             embed = interaction.message.embeds[0]
-            embed.add_field(name="Answer", value=f"{answer}\n- {interaction.user.mention}", inline=False)
+            # Secret asks never echo a typed value (tokens, passwords) back into the channel.
+            shown = "Received (hidden)" if self.secret and custom else answer
+            embed.add_field(name="Answer", value=f"{shown}\n- {interaction.user.mention}", inline=False)
         await interaction.response.edit_message(embed=embed, view=self)
         self.stop()
 
