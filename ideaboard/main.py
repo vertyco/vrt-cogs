@@ -20,7 +20,7 @@ class IdeaBoard(Commands, Listeners, commands.Cog, metaclass=CompositeMetaClass)
     """Share Ideas and Suggestions"""
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "0.7.13"
+    __version__ = "0.8.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -73,6 +73,8 @@ class IdeaBoard(Commands, Listeners, commands.Cog, metaclass=CompositeMetaClass)
             # Remove playtime requirement command since ArkTools isn't public
             # ideaset minplaytime
             self.bot.remove_command("ideaset minplaytime")
+            self.bot.remove_command("ideavotetime")
+            self.bot.remove_command("ideavotefilter")
 
         self.initialized = True
 

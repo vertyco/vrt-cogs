@@ -7,7 +7,7 @@ from io import StringIO
 import discord
 from redbot.core import commands
 from redbot.core.i18n import Translator, cog_i18n
-from redbot.core.utils.chat_formatting import humanize_number
+from redbot.core.utils.chat_formatting import box, humanize_number
 from redbot.core.utils.predicates import MessagePredicate
 
 from ..abc import MixinMeta
@@ -16,6 +16,25 @@ from ..views.voteview import VoteView
 
 log = logging.getLogger("red.vrt.ideaboard.commands.admin")
 _ = Translator("IdeaBoard", __file__)
+
+
+def playtime_sql(cluster: t.Optional[str], use_maptime: bool) -> t.Tuple[str, list]:
+    """SQL summing ArkTools playtime for a list of Discord IDs, plus the cluster argument if filtering"""
+    if use_maptime:
+        sql = (
+            "SELECT SUM(pms.playtime) AS total FROM player_map_stats pms JOIN player p ON p.id = pms.player "
+            "LEFT JOIN server s ON s.id = pms.server LEFT JOIN cluster c ON c.id = s.cluster "
+            "WHERE pms.guild_id = {} AND p.discord_id = ANY({})"
+        )
+    else:
+        sql = (
+            "SELECT SUM(p.total_playtime) AS total FROM player p "
+            "LEFT JOIN server s ON s.id = p.last_server LEFT JOIN cluster c ON c.id = s.cluster "
+            "WHERE p.guild_id = {} AND p.discord_id = ANY({})"
+        )
+    if not cluster:
+        return sql, []
+    return sql + " AND c.name ILIKE {}", [cluster.lower()]
 
 
 @cog_i18n(_)
@@ -503,6 +522,191 @@ class Admin(MixinMeta):
         )
         await self.save()
 
+    async def ready_arktools(self, ctx: commands.Context) -> t.Any:
+        """Return the ArkTools cog if it is loaded and its database is up, otherwise tell the user why not"""
+        if self.bot.user.id not in [
+            770755544448499744,  # Autto
+            859930241119289345,  # VrtDev
+            857070505294430218,  # Arkon
+        ]:
+            await ctx.send(_("This command is only available to Vertyco and Arkon."))
+            return None
+        arktools = self.bot.get_cog("ArkTools")
+        if not arktools:
+            await ctx.send(_("ArkTools is not loaded. Please load it and try again."))
+            return None
+        if not await arktools.db_check(ctx):
+            return None
+        return arktools
+
+    def vote_report(self, ctx: commands.Context, number: int, suggestion: Suggestion, header: str, lines: str) -> str:
+        """Build the report description shared by the vote playtime commands"""
+        conf = self.db.get_conf(ctx.guild)
+        content = suggestion.content if len(suggestion.content) <= 300 else suggestion.content[:297] + "..."
+        link = f"https://discord.com/channels/{ctx.guild.id}/{conf.pending}/{suggestion.message_id}"
+        desc = header
+        desc += _("• Channel: {}\n").format(f"<#{conf.pending}>")
+        desc += _("• Suggestion: [Click Here]({})\n\n").format(link)
+        desc += _("Suggestion #{}: {}").format(number, content) + "\n"
+        desc += box(lines, lang="py")
+        return desc
+
+    @commands.command(name="ideavotetime")
+    @commands.guild_only()
+    @commands.mod_or_permissions(manage_guild=True)
+    @commands.bot_has_permissions(embed_links=True)
+    async def idea_vote_time(
+        self,
+        ctx: commands.Context,
+        number: int,
+        cluster: str = None,
+        use_maptime: bool = False,
+    ):
+        """Check how much playtime the upvoters and downvoters of a suggestion have logged.
+
+            Pulls totals from either overall playtime or just this wipe's map data. Votes are not changed.
+
+        Arguments:
+        `number` - The suggestion number.
+        `cluster` - Optional cluster name to filter hours.
+        `use_maptime` - True to only count playtime from the current wipe.
+
+            Examples:
+            - [p]ideavotetime 12
+            - [p]ideavotetime 12 valguero true
+            - [p]ideavotetime 12 none true
+        """
+        if not (arktools := await self.ready_arktools(ctx)):
+            return
+        suggestion = self.db.get_conf(ctx.guild).suggestions.get(number)
+        if not suggestion:
+            return await ctx.send(_("That suggestion does not exist!"))
+        if cluster and "none" in cluster.lower():
+            cluster = None
+
+        sql, extra = playtime_sql(cluster, use_maptime)
+        # Any ArkTools table can run a raw query on its database, and global settings always exist
+        table = type(await arktools.db_utils.get_cached_global_settings())
+
+        buffer = StringIO()
+        for option, voter_ids in ((_("Upvotes"), suggestion.upvotes), (_("Downvotes"), suggestion.downvotes)):
+            total = 0
+            if voter_ids:
+                rows = await table.raw(sql, ctx.guild.id, voter_ids, *extra)
+                total = rows[0]["total"] or 0
+            buffer.write(f"• {option}: {round(total / 3600)} hours\n")
+
+        header = _("Showing playtime hours for voters on the following suggestion\n")
+        desc = self.vote_report(ctx, number, suggestion, header, buffer.getvalue())
+        embed = discord.Embed(description=desc, color=await self.bot.get_embed_color(ctx))
+        if cluster or use_maptime:
+            name = _("Playtime hours filter")
+            if cluster and use_maptime:
+                value = _("Only counting votes from THIS wipe for the {} cluster").format(f"**{cluster}**")
+            elif cluster:
+                value = _("Only counting votes for the {} cluster").format(f"**{cluster}**")
+            else:
+                value = _("Only counting votes from the most recent wipe on all clusters")
+            embed.add_field(name=name, value=value)
+        await ctx.send(embed=embed)
+
+    @commands.command(name="ideavotefilter")
+    @commands.guild_only()
+    @commands.mod_or_permissions(manage_guild=True)
+    @commands.bot_has_permissions(embed_links=True)
+    async def idea_vote_filter(
+        self,
+        ctx: commands.Context,
+        number: int,
+        cluster_name: str,
+        this_wipe: bool = False,
+        remove: bool = False,
+    ):
+        """Filter suggestion votes from players who haven't played on a cluster.
+
+            Optionally limit it to hours logged this wipe to keep votes fair.
+
+        Arguments:
+        `number` - The suggestion number.
+        `cluster_name` - Name of the cluster the suggestion is about.
+        `this_wipe` - True to only count players active this season.
+        `remove` - True to also remove the votes that fail the filter from the suggestion.
+
+            Examples:
+            - [p]ideavotefilter 12 valguero
+            - [p]ideavotefilter 12 extinction true
+            - [p]ideavotefilter 12 extinction false true
+        """
+        if not (arktools := await self.ready_arktools(ctx)):
+            return
+        conf = self.db.get_conf(ctx.guild)
+        suggestion = conf.suggestions.get(number)
+        if not suggestion:
+            return await ctx.send(_("That suggestion does not exist!"))
+        cluster = await arktools.db_utils.get_cluster_by_name(ctx.guild, cluster_name)
+        if not cluster:
+            return await ctx.send(_("I could not find a cluster with that name!"))
+
+        if this_wipe:
+            sql = (
+                "SELECT p.discord_id FROM player_map_stats pms JOIN player p ON p.id = pms.player "
+                "JOIN server s ON s.id = p.last_server "
+                "WHERE pms.guild_id = {} AND p.discord_id = ANY({}) AND s.cluster = {}"
+            )
+        else:
+            sql = (
+                "SELECT p.discord_id FROM player p JOIN server s ON s.id = p.last_server "
+                "WHERE p.guild_id = {} AND p.discord_id = ANY({}) AND s.cluster = {}"
+            )
+        voters = suggestion.upvotes + suggestion.downvotes
+        rows = await type(cluster).raw(sql, ctx.guild.id, voters, cluster.id) if voters else []
+        keep = {row["discord_id"] for row in rows}
+
+        buffer = StringIO()
+        for option, voter_ids in ((_("Upvotes"), suggestion.upvotes), (_("Downvotes"), suggestion.downvotes)):
+            buffer.write(f"• {option}: {len([uid for uid in voter_ids if uid in keep])} votes\n")
+
+        header = _("Showing votes for voters on the following suggestion\n")
+        desc = self.vote_report(ctx, number, suggestion, header, buffer.getvalue())
+        embed = discord.Embed(description=desc, color=await self.bot.get_embed_color(ctx))
+        if this_wipe:
+            value = _("Only counting votes from THIS wipe for the {} cluster").format(f"**{cluster.name}**")
+        else:
+            value = _("Only counting votes for the {} cluster").format(f"**{cluster.name}**")
+        embed.add_field(name=_("Filter"), value=value)
+        if remove:
+            removed_up, removed_down = await self.strip_votes(ctx, number, suggestion, keep)
+            value = _("Removed {} votes that failed the filter ({} up, {} down).").format(
+                removed_up + removed_down, removed_up, removed_down
+            )
+            embed.add_field(name=_("Removed"), value=value, inline=False)
+        await ctx.send(embed=embed)
+
+    async def strip_votes(
+        self, ctx: commands.Context, number: int, suggestion: Suggestion, keep: t.Set[int]
+    ) -> t.Tuple[int, int]:
+        """Remove every vote on a suggestion from users not in `keep`, returning (upvotes, downvotes) removed"""
+        conf = self.db.get_conf(ctx.guild)
+        author_profile = conf.get_profile(suggestion.author_id)
+        removed = {}
+        for attr in ("upvotes", "downvotes"):
+            failed = [uid for uid in getattr(suggestion, attr) if uid not in keep]
+            for uid in failed:
+                getattr(suggestion, attr).remove(uid)
+                if profile := conf.profiles.get(uid):
+                    setattr(profile, attr, getattr(profile, attr) - 1)
+                received = f"{attr}_received"
+                setattr(author_profile, received, getattr(author_profile, received) - 1)
+            removed[attr] = len(failed)
+
+        if any(removed.values()) and conf.show_vote_counts:
+            if pending := ctx.guild.get_channel(conf.pending):
+                view = VoteView(self, ctx.guild, number, suggestion.id)
+                with suppress(discord.HTTPException):
+                    await pending.get_partial_message(suggestion.message_id).edit(view=view)
+        await self.save()
+        return removed["upvotes"], removed["downvotes"]
+
     @ideaset.command(name="resetuser")
     async def reset_user_stats(self, ctx: commands.Context, *, member: discord.Member):
         """Reset a user's stats"""
@@ -645,7 +849,7 @@ class Admin(MixinMeta):
             place_emojis = ["🥇", "🥈", "🥉"]
             buffer = StringIO()
             for i, (member, profile) in enumerate(res):
-                place = place_emojis[i] if i < 3 else f"{i+1}."
+                place = place_emojis[i] if i < 3 else f"{i + 1}."
                 num = profile.karma_str if attr == "karma_str" else f"({humanize_number(getattr(profile, attr))})"
                 buffer.write(f"{place} {member.mention} {num}\n")
             return buffer.getvalue()
@@ -654,7 +858,7 @@ class Admin(MixinMeta):
             place_emojis = ["🥇", "🥈", "🥉"]
             buffer = StringIO()
             for i, (member, profile) in enumerate(res):
-                place = place_emojis[i] if i < 3 else f"{i+1}."
+                place = place_emojis[i] if i < 3 else f"{i + 1}."
                 buffer.write(f"{place} {member.mention} ({humanize_number(func((member, profile)))})\n")
             return buffer.getvalue()
 
