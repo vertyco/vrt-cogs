@@ -30,7 +30,7 @@ Server admins set this up from the gear button in each included game's top bar, 
 
 ## For players
 
-- `/activities` opens the menu. `[p]activities` posts an **Open Activity Hub** button that does the same thing, and works even if slash commands aren't synced.
+- `/activities` opens the menu. `[p]activities` posts an Activity link that Discord shows as an invitation card with a Play button, and works even if slash commands aren't synced.
 - Pick a game to play it. The game opens inside the menu, and its menu button brings you back.
 - See who's playing what: a number bubble on each game people in your voice channel are playing, a people panel in every game, and **Join** to hop into a friend's game.
 - **Settings** is the last item in the Orb theme's list, or the gear button in the Standard theme. **My look** picks the theme, the Orb theme's glow color, whether descriptions show, and whether the frame rate counter shows in the corner (on by default). **My order** sets the order of the games: drag a game by the grip at its left end, with a mouse or a finger, or use its arrows. Both follow you to every server.

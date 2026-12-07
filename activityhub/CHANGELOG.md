@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.20.0
+
+- `[p]activities` now posts a plain Activity link (`https://discord.com/activities/<bot's application ID>?referrer_id=<the person who ran it>`) instead of an "Open Activities" button. Discord shows the link as an invitation card with a Play button. It still says so when Activities are not turned on for the bot. `[p]activityhub pin` and the slash command are unchanged.
+
 ## 0.19.4
 
 - Games no longer hitch when someone joins or leaves the Activity, including in another voice channel. The menu stays loaded under an open game and shares its page, and it was redrawing and measuring its people lists every time the list changed, which held up the game's next frame. It now skips that while a game is open and catches up when the game closes.
