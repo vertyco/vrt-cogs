@@ -296,6 +296,7 @@ class GuildSettings(AssistantBaseModel):
     auto_answer_threshold: float = 0.7  # 0.0 - 1.0  # Confidence threshold for auto-answer
     auto_answer_ignored_channels: t.List[int] = []  # Channel IDs to ignore auto-answer
     auto_answer_model: str = "gpt-5.4"  # Model to use for auto-answer
+    auto_answer_followup: int = 10  # Minutes after the last auto-answer reply that the user's follow-ups are answered
 
     # Trigger words - reply to messages containing specific keywords/regex patterns
     trigger_enabled: bool = False  # Whether trigger word feature is enabled

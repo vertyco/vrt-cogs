@@ -42,6 +42,8 @@ class MixinMeta(ABC):
         # Jobs: one lock per job so a slow run is never doubled, plus dynamically registered raw listeners.
         self.job_locks: Dict[str, asyncio.Lock]
         self.raw_listeners: Dict[str, Callable]
+        # Auto-answer follow-up windows (actually assigned in AssistantListener.__init__).
+        self.auto_answer_sessions: Dict[tuple[int, int, int], float]
 
     @abstractmethod
     async def _fire_reminder(self, reminder_id: str) -> None:
@@ -435,6 +437,10 @@ class MixinMeta(ABC):
 
     @abstractmethod
     def cancel_all_message_queues(self) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def extend_auto_answer_session(self, message: discord.Message, conf: GuildSettings) -> None:
         raise NotImplementedError
 
     @abstractmethod

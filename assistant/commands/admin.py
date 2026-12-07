@@ -585,6 +585,11 @@ class Admin(MixinMeta):
         val += _("`Status:    `{}\n").format(_("Enabled") if conf.auto_answer else _("Disabled"))
         val += _("`Threshold: `{}\n").format(conf.auto_answer_threshold)
         val += _("`Ignored:   `{}\n").format(humanize_list([f"<#{i}>" for i in conf.auto_answer_ignored_channels]))
+        val += _("`Follow-ups:`{}\n").format(
+            _("{} minutes after the last reply").format(conf.auto_answer_followup)
+            if conf.auto_answer_followup
+            else _("Off")
+        )
         embed.add_field(name=name, value=val, inline=False)
 
         name = _("Trigger Words")
@@ -1878,6 +1883,31 @@ class Admin(MixinMeta):
                 return await ctx.send(_("Channel not found!"))
             conf.auto_answer_ignored_channels.append(channel_id)
             await ctx.send(_("Auto-answer will now ignore {}").format(mention))
+        await self.save_conf()
+
+    @autoanswer.command(name="followup")
+    async def autoanswer_followup(self, ctx: commands.Context, minutes: int):
+        """
+        Set how long auto-answer keeps talking with someone it answered
+
+        After auto-answer replies to someone, their next messages in that channel are answered as one
+        conversation until this many minutes pass without a reply from the bot.
+        Other people's messages are not included.
+
+        Set to 0 to only answer the first question.
+        """
+        if minutes < 0:
+            return await ctx.send(_("Minutes needs to be 0 or higher"))
+        conf = self.db.get_conf(ctx.guild)
+        conf.auto_answer_followup = minutes
+        if minutes == 0:
+            await ctx.send(_("Auto-answer will no longer reply to follow-up messages"))
+        else:
+            await ctx.send(
+                _(
+                    "Auto-answer will keep replying to someone's follow-ups for **{}** minutes after its last reply"
+                ).format(minutes)
+            )
         await self.save_conf()
 
     @autoanswer.command(name="model")

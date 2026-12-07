@@ -1,5 +1,10 @@
 # Assistant Changelog
 
+## v8.26.0
+
+- **New**: Auto-answer now keeps talking with the person it answered. Before, it replied once and then ignored that person's next messages unless they were also questions that matched the server's embeddings. Now, after an auto-answer reply, that person's next messages in the same channel are answered too, as one conversation with the earlier question and answer as context, until 10 minutes pass without the bot replying to them. After that, the normal auto-answer rules apply again. Only that person's messages are answered this way, not anyone else's in the channel, and bots never get follow-ups. Follow-ups use the auto-answer model and can still be skipped by the model (`do_not_respond`) when they are not meant for the bot. The usual listener filters still apply (minimum length, other bots' prefixes, replies to or mentions of someone else). A bot restart or cog reload ends any open follow-up windows.
+- **New**: `[p]assistant autoanswer followup <minutes>` sets how many minutes after the bot's last reply a follow-up window ends (default 10). `0` turns follow-ups off. The setting shows in `[p]assistant view`.
+
 ## v8.25.1
 
 - **Fix**: A Codex login only showed four models (`gpt-6-astra` and the `gpt-5.6` ones), so `[p]assistant set model gpt-6.2-sol` warned that the model was not on the subscription and chats ran on the fallback model instead. Codex only lists the models released up to the Codex CLI version the cog reports, and that version was old. The cog now reports 0.170.0, which adds `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-sol` and `gpt-6-luna`.

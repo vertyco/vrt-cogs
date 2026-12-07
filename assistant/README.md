@@ -101,6 +101,7 @@ The `[p]assistant` command uses hierarchical groups to organize configuration. U
   - `threshold` - Set confidence threshold
   - `ignore` - Ignore channels for auto-answer
   - `model` - Set model for auto-answer
+  - `followup` - Minutes after the bot's last reply that a user's follow-ups keep being answered (default 10, 0 = off)
 
 - **`[p]assistant scheduler`** (alias: `tasks`) - Scheduled task management
   - `list` - View scheduled tasks

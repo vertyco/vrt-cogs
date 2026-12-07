@@ -3,6 +3,7 @@ import logging
 import typing as t
 from collections import deque
 from dataclasses import dataclass, field
+from time import perf_counter
 
 import discord
 import regex
@@ -10,6 +11,7 @@ from redbot.core import commands
 from redbot.core.i18n import Translator
 
 from .abc import MixinMeta
+from .common.models import GuildSettings
 from .common.utils import can_use, embed_to_content, is_question
 
 log = logging.getLogger("red.vrt.assistant.listener")
@@ -31,6 +33,24 @@ class AssistantListener(MixinMeta):
         super().__init__(*args, **kwargs)
         # {(conversation_owner_id, channel_id, guild_id): _ResponseState}
         self._response_state: dict[tuple[int, int, int], _ResponseState] = {}
+        # (guild_id, channel_id, user_id) -> perf_counter deadline of that user's auto-answer follow-up window
+        self.auto_answer_sessions: dict[tuple[int, int, int], float] = {}
+
+    def in_auto_answer_session(self, message: discord.Message, conf: GuildSettings) -> bool:
+        """Whether the bot auto-answered the author in this channel within the follow-up window."""
+        if not conf.auto_answer_followup:
+            return False
+        key = (message.guild.id, message.channel.id, message.author.id)
+        return self.auto_answer_sessions.get(key, 0.0) > perf_counter()
+
+    def extend_auto_answer_session(self, message: discord.Message, conf: GuildSettings) -> None:
+        """Open or push back the author's follow-up window in this channel."""
+        if not conf.auto_answer_followup:
+            return
+        now = perf_counter()
+        self.auto_answer_sessions = {k: v for k, v in self.auto_answer_sessions.items() if v > now}
+        key = (message.guild.id, message.channel.id, message.author.id)
+        self.auto_answer_sessions[key] = now + conf.auto_answer_followup * 60
 
     async def safe_regex_search(self, pattern: str, content: str) -> bool:
         """Check if a user-supplied regex pattern matches content, giving up after 2 seconds.
@@ -274,7 +294,12 @@ class AssistantListener(MixinMeta):
             not is_mod,
         ]
         if all(check_auto_answer):
-            if is_question(message.content):
+            if all(conditions) and not message.author.bot and self.in_auto_answer_session(message, conf):
+                # Follow-up from someone the bot recently auto-answered here, so it is answered even if not a question
+                conditions.append(False)
+                handle_message_kwargs["model_override"] = conf.auto_answer_model
+                handle_message_kwargs["auto_answer"] = True
+            elif is_question(message.content):
                 # Check if any embeddings match above the threshold
                 try:
                     embedding = await self.request_embedding(message.content, conf)

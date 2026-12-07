@@ -785,6 +785,9 @@ class ChatHandler(MixinMeta):
         if reply is None:
             return
 
+        if auto_answer and not message.author.bot:
+            self.extend_auto_answer_session(message, conf)
+
         allowed_mentions = await self.get_mention_permissions(message.author)
 
         files = None
