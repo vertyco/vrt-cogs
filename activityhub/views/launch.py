@@ -63,6 +63,10 @@ class LaunchButton(
         await cog.launch(interaction, self.key)
 
 
+def launch_view() -> discord.ui.View:
+    return discord.ui.View(timeout=None).add_item(LaunchButton())
+
+
 def editable_view(message: discord.Message) -> discord.ui.View | discord.ui.LayoutView:
     """
     A copy of the message's buttons and menus, to edit it with. The copy is stopped so discord.py doesn't keep it

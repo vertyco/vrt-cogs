@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.20.1
+
+- `[p]activities` posts the **Open Activity Hub** button again. The Activity link from 0.20.0 showed Discord's invitation card, but its Play button failed with "Failed to launch activity" on phones, and the press never reached the bot.
+
 ## 0.20.0
 
 - `[p]activities` now posts a plain Activity link (`https://discord.com/activities/<bot's application ID>?referrer_id=<the person who ran it>`) instead of an "Open Activities" button. Discord shows the link as an invitation card with a Play button. It still says so when Activities are not turned on for the bot. `[p]activityhub pin` and the slash command are unchanged.

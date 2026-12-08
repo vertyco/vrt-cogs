@@ -16,6 +16,7 @@ from ..views.launch import (
     custom_id_for,
     editable_view,
     has_button,
+    launch_view,
     remove_button,
     restyle_button,
 )
@@ -133,15 +134,11 @@ class UserCommands(MixinMeta):
     @commands.guild_only()
     async def activities_text(self, ctx: commands.Context):
         """
-        Post an invitation that opens the activities menu
+        Post a button that opens the activities menu
 
-        Discord shows the link as a card with a Play button.
-        Server admins can add a button to a message the bot already sent with `[p]activityhub pin`.
+        Server admins can add the button to a message the bot already sent with `[p]activityhub pin`.
         """
-        if not await activities_enabled(self.bot):
-            await ctx.send(_("Activities can't open yet. The bot owner needs to turn them on for this bot."))
-            return
-        await ctx.send(f"https://discord.com/activities/{self.bot.application_id}?referrer_id={ctx.author.id}")
+        await ctx.send(_("Click to open the Activity Hub"), view=launch_view())
 
     @OwnerCommands.activityhub_group.command(name="pin")
     @commands.guild_only()
