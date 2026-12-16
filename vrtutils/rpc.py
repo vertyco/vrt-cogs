@@ -1017,7 +1017,19 @@ class RPCMethods(MixinMeta, ABC):
         if core is None:
             return {"ok": False, "stage": "reload", "output": "Core cog not loaded"}
 
-        repo, (old_commit, new_commit) = await downloader._repo_manager.update_repo(repo_name)
+        # Red 3.5.25 moved the install helpers off the Downloader cog into the
+        # redbot.core._downloader module; older Red keeps them on the cog.
+        try:
+            from redbot.core import _downloader as dl  # type: ignore
+        except ImportError:
+            dl = None
+        if dl is None or not hasattr(dl, "_install_cogs"):
+            dl = downloader
+        missing = [n for n in ("_repo_manager", "_install_cogs", "_save_to_installed") if not hasattr(dl, n)]
+        if missing:
+            return {"ok": False, "stage": "downloader", "output": f"Downloader API missing: {missing}"}
+
+        repo, (old_commit, new_commit) = await dl._repo_manager.update_repo(repo_name)
         wanted = {str(c) for c in cogs}
         available = {cog.name: cog for cog in repo.available_cogs}
         missing = sorted(wanted - set(available))
@@ -1025,9 +1037,9 @@ class RPCMethods(MixinMeta, ABC):
             return {"ok": False, "stage": "lookup", "output": f"not in repo '{repo_name}': {missing}"}
 
         targets = [available[name] for name in sorted(wanted)]
-        installed, failed = await downloader._install_cogs(targets)
+        installed, failed = await dl._install_cogs(targets)
         if installed:
-            await downloader._save_to_installed(installed)
+            await dl._save_to_installed(installed)
         reload_results = await core._reload([m.name for m in installed])
         return {
             "ok": not failed,
