@@ -221,12 +221,10 @@ export class Sound {
     }
     try {
       if (document.hidden) {
-        this.playing?.audio.pause();
         await this.ctx.suspend();
         return;
       }
       await this.ctx.resume();
-      await this.playing?.audio.play();
     } catch (e) {
       console.warn("Sandfall: couldn't start or pause the sound", e);
     }
@@ -406,39 +404,59 @@ export class Sound {
     }
   }
 
-  startTrack() {
+  // All sound goes through Web Audio, never an <audio> element: on a phone an element takes over the sound and pauses
+  // the player's own music or audiobook. A decoded track takes about 32 MB, so only the playing one is kept
+  async startTrack() {
     const choices = TRACKS.filter((track) => track !== this.last);
     const track = choices[Math.floor(Math.random() * choices.length)];
     this.last = track;
-    const audio = new Audio(track.url);
-    audio.preload = "auto";
-    const source = this.ctx.createMediaElementSource(audio);
-    const gain = this.ctx.createGain();
-    gain.gain.value = 0;
-    source.connect(gain).connect(this.musicOut);
-    const playing = { track, audio, source, gain };
+    // Its source and gain are null until it has loaded
+    const playing = { track, source: null, gain: null };
     this.playing = playing;
-    // The track fades in over its first seconds and out over its last
-    audio.addEventListener("timeupdate", () => {
-      const left = (audio.duration || Infinity) - audio.currentTime;
-      const target = Math.min(1, audio.currentTime / TRACK_FADE_S, left / TRACK_FADE_S);
-      gain.gain.setTargetAtTime(Math.max(0, target), this.ctx.currentTime, 0.3);
-    });
-    audio.addEventListener("ended", () => this.finishTrack(playing));
-    audio.addEventListener("error", () => {
-      console.warn("Sandfall: couldn't play the track", track.name, audio.error);
+    try {
+      const buffer = await this.loadTrack(track);
+      // The music may have been switched off while the track was loading
+      if (this.playing === playing) {
+        this.playTrack(playing, buffer);
+      }
+    } catch (e) {
+      console.warn("Sandfall: couldn't play the track", track.name, e);
       this.finishTrack(playing);
-    });
-    audio.play().catch((e) => {
-      console.warn("Sandfall: the browser wouldn't start the music", e);
-      this.finishTrack(playing);
-    });
+    }
+  }
+
+  async loadTrack(track) {
+    const resp = await fetch(track.url);
+    if (!resp.ok) {
+      throw new Error(`The music file answered ${resp.status}`);
+    }
+    return this.ctx.decodeAudioData(await resp.arrayBuffer());
+  }
+
+  // The track fades in over its first seconds and out over its last
+  playTrack(playing, buffer) {
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = this.ctx.createGain();
+    const start = this.ctx.currentTime;
+    const end = start + buffer.duration;
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(1, start + TRACK_FADE_S);
+    gain.gain.setValueAtTime(1, end - TRACK_FADE_S);
+    gain.gain.linearRampToValueAtTime(0, end);
+    source.connect(gain).connect(this.musicOut);
+    source.addEventListener("ended", () => this.finishTrack(playing));
+    playing.source = source;
+    playing.gain = gain;
+    source.start(start);
   }
 
   release(playing) {
-    playing.audio.pause();
-    playing.source.disconnect();
-    playing.gain.disconnect();
+    if (playing.source) {
+      playing.source.stop();
+      playing.source.disconnect();
+      playing.gain.disconnect();
+    }
   }
 
   // The track is over: a quiet gap of one to three minutes, then another track
@@ -457,8 +475,16 @@ export class Sound {
       return;
     }
     this.playing = null;
-    playing.gain.gain.cancelScheduledValues(this.ctx.currentTime);
-    playing.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    if (!playing.source) {
+      return;
+    }
+    // Held where it is first, so dropping the planned fades doesn't make it jump
+    const level = playing.gain.gain;
+    const now = this.ctx.currentTime;
+    const held = level.value;
+    level.cancelScheduledValues(now);
+    level.setValueAtTime(held, now);
+    level.setTargetAtTime(0, now, 0.1);
     setTimeout(() => this.release(playing), 400);
   }
 

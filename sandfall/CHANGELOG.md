@@ -1,5 +1,10 @@
 # Sandfall Changelog
 
+## 0.3.2
+
+- The music no longer pauses the music, podcast or audiobook a player has on in another app on their phone. On an iPhone, Sandfall's music is now silent when the phone is switched to silent, like its sound effects.
+- The four songs are mono, so a phone needs half the memory to play one.
+
 ## 0.3.1
 
 Music and sound effects get their own volume, plus fixes for the phone layouts.
