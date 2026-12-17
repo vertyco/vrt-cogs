@@ -32,7 +32,7 @@ function bell(ctx, out, frequency, when, peak, length) {
 
 // A droplet tick: one high note that slides down a little as it dies away, quick enough to scroll through
 function move(ctx, out, when) {
-  const body = strike(ctx, out, when, 0.3, 0.07);
+  const body = strike(ctx, out, when, 0.2, 0.07);
   const osc = tone(ctx, body, 1700, 1, when, 0.07);
   osc.detune.setValueAtTime(500, when);
   osc.detune.setTargetAtTime(0, when, 0.012);
@@ -62,7 +62,10 @@ const FILES = {
 };
 // The loudest the menu gets, at the player's volume of 100
 const VOLUME = 0.3;
-const AMBIENT_VOLUME = 0.45;
+const AMBIENT_VOLUME = 0.3;
+// ambient.mp3 starts with this many seconds of its own end, and ends with as many of its own start. The loop turns
+// around inside them, where both sides sound the same, so the turn can't be heard
+const AMBIENT_WRAP = 0.25;
 
 // The player's volume, 0 to 100, is squared so the slider's middle sounds about half as loud, not nearly as loud
 function masterGain(level) {
@@ -82,9 +85,10 @@ export class MenuSounds {
     // The player's volume from My look, 0 to 100
     this.level = 100;
     this.buffers = {};
-    this.ambientOn = false;
-    this.ambientElement = null;
-    this.ambientNode = null;
+    // The background loop while it plays or loads: its source (null until it has loaded) and when it began
+    this.ambient = null;
+    // Where in the file it stopped, in seconds, so it picks up from there
+    this.ambientAt = AMBIENT_WRAP;
     // Browsers only let a page make sound after the player clicks, taps or presses a key,
     // unless the frame around it allows autoplay
     for (const type of ["pointerdown", "keydown"]) {
@@ -186,26 +190,58 @@ export class MenuSounds {
     return this.buffers[name];
   }
 
-  // The loop streams from an audio element instead of being decoded whole, which would take a lot of a
-  // phone's memory; it still runs through the volume control, since phones ignore an element's own volume
+  // All sound goes through Web Audio, never an <audio> element: on a phone an element takes over the sound and pauses
+  // the player's own music or audiobook
   updateAmbient() {
     const want = this.enabled && this.inMenu && !document.hidden && this.ctx && this.ctx.state === "running";
-    if (want && !this.ambientOn) {
-      if (!this.ambientNode) {
-        this.ambientElement = new Audio(FILES.ambient);
-        this.ambientElement.loop = true;
-        this.ambientNode = this.ctx.createGain();
-        this.ctx.createMediaElementSource(this.ambientElement).connect(this.ambientNode).connect(this.volume);
+    if (want && !this.ambient) {
+      this.startAmbient();
+    } else if (!want && this.ambient) {
+      this.stopAmbient();
+    }
+  }
+
+  async startAmbient() {
+    const loop = { source: null, began: 0 };
+    this.ambient = loop;
+    let buffer;
+    try {
+      buffer = await this.load("ambient");
+    } catch (e) {
+      console.error(e);
+      if (this.ambient === loop) {
+        this.ambient = null;
       }
-      this.ambientOn = true;
-      const now = this.ctx.currentTime;
-      this.ambientNode.gain.cancelScheduledValues(now);
-      this.ambientNode.gain.setValueAtTime(0, now);
-      this.ambientNode.gain.linearRampToValueAtTime(AMBIENT_VOLUME, now + 1.5);
-      this.ambientElement.play().catch((e) => console.error(e));
-    } else if (!want && this.ambientOn) {
-      this.ambientOn = false;
-      this.ambientElement.pause();
+      return;
+    }
+    // A game may have opened while the loop was loading
+    if (this.ambient !== loop) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(AMBIENT_VOLUME, now + 1.5);
+    loop.source = this.ctx.createBufferSource();
+    loop.source.buffer = buffer;
+    loop.source.loop = true;
+    loop.source.loopStart = AMBIENT_WRAP;
+    loop.source.loopEnd = buffer.duration - AMBIENT_WRAP;
+    loop.source.connect(gain).connect(this.volume);
+    loop.source.start(now, this.ambientAt);
+    loop.began = now - this.ambientAt;
+  }
+
+  // The decoded loop takes about 19 MB, so a phone gets that memory back whenever the loop stops
+  stopAmbient() {
+    const { source, began } = this.ambient;
+    this.ambient = null;
+    delete this.buffers.ambient;
+    if (source) {
+      const played = this.ctx.currentTime - began - AMBIENT_WRAP;
+      this.ambientAt = AMBIENT_WRAP + (played % (source.loopEnd - source.loopStart));
+      source.stop();
+      source.disconnect();
     }
   }
 }

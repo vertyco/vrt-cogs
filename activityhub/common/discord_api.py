@@ -217,15 +217,20 @@ def drop_entry_point_hook(bot: Red, hook: t.Callable) -> None:
         del bot.http.bulk_upsert_global_commands
 
 
-async def launch_activity(bot: Red, interaction: discord.Interaction) -> None:
-    """Open the Activity for whoever caused the interaction. Raises discord.HTTPException when Discord refuses"""
+async def launch_activity(bot: Red, interaction: discord.Interaction) -> str | None:
+    """
+    Open the Activity for whoever caused the interaction. Returns the id of the window it opened in, the page's own
+    instance_id, or None when Discord doesn't say. Raises discord.HTTPException when Discord refuses
+    """
     route = Route(
         "POST",
         "/interactions/{interaction_id}/{interaction_token}/callback",
         interaction_id=interaction.id,
         interaction_token=interaction.token,
     )
-    await bot.http.request(route, json={"type": LAUNCH_ACTIVITY})
+    # Without with_response Discord answers with nothing
+    reply = await bot.http.request(route, json={"type": LAUNCH_ACTIVITY}, params={"with_response": "1"})
+    return reply.get("interaction", {}).get("activity_instance_id") if isinstance(reply, dict) else None
 
 
 def proxy_url(application_id: int) -> str:

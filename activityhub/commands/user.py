@@ -68,7 +68,7 @@ class UserCommands(MixinMeta):
         """
         Open the Activity for whoever ran the command or pressed the button.
 
-        With a game key, the menu opens that game right after login. Game cogs call this.
+        With a game key, the Activity opens that game instead of the menu. Game cogs call this.
         Takes the discord.Interaction, or a hybrid command's ctx when it ran as a slash command.
         Returns True when the Activity opened, and False when it was refused or Discord failed.
         """
@@ -95,13 +95,15 @@ class UserCommands(MixinMeta):
         if key is not None and not await self.launch_allowed(interaction, key):
             return False
         try:
-            await launch_activity(self.bot, interaction)
+            instance_id = await launch_activity(self.bot, interaction)
         except discord.HTTPException as e:
             log.error("Activity launch failed in %s", interaction.guild_id, exc_info=e)
             if key is not None:
                 # Otherwise the game would open by itself the next time this player opens the menu
                 self.launches.forget_user(interaction.user.id)
             return False
+        if key is not None:
+            self.launches.opened(interaction.user.id, instance_id)
         return True
 
     async def launch_allowed(self, interaction: discord.Interaction, key: str) -> bool:

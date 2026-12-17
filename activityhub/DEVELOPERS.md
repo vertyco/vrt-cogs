@@ -1580,7 +1580,7 @@ And in your cog, add the view back on every load, plus a command that works both
 
 A hybrid command shows up as a slash command once the bot owner runs `[p]slash enable clickcounter` and `[p]slash sync`.
 
-`await hub.launch(interaction, key)` opens the Activity for whoever pressed the button or ran the command. After the login, the menu opens your game directly. The rules:
+`await hub.launch(interaction, key)` opens the Activity for whoever pressed the button or ran the command, with your game in it instead of the menu. Your page usually loads while Discord is still logging the player in, behind a loading screen with your game's icon and name. `connect()` answers once the login is done, and your page shows then. The rules:
 
 - **Don't reply to the interaction before `launch`.** No `defer()`, no `send_message()`. Discord only accepts the launch as the first reply, so `launch` raises `RuntimeError` when the interaction already has one.
 - **`launch` takes the `discord.Interaction`,** or a hybrid command's `ctx` when it ran as a slash command. A text command has no interaction, so `launch` raises `TypeError` for it: post the button instead, like the example does.
@@ -2014,6 +2014,7 @@ Your users need ActivityHub too, and Red doesn't install required cogs by itself
 - [ ] Your game sets a status line (`hub.status`), and `hub.busy(true)` while a round is on.
 - [ ] Your game shows the people button (`hub.peopleButton()`, or `"hub_buttons": ["people"]`), and nothing of the hub's covers anything of yours, on a computer and on a phone (`hub.layout`).
 - [ ] If your game makes sound, its sound button opens a small panel with an on/off switch and a volume slider under it for each kind of sound the game has (sound effects, music), saved on each device. The hub's own volume only covers the menu's sounds, and turning the computer down also turns down everyone's voices in Discord. Marble Munch (`marblemunch/web/`) and Vegas (`vegas/web/`) show how.
+- [ ] All your game's sound goes through Web Audio (an `AudioContext`, with `decodeAudioData` and a looping buffer source for music), never an `<audio>` or `<video>` element or `new Audio()`. On a phone an element takes over the sound and pauses the player's own music or audiobook. Web Audio keeps a whole song unpacked in memory, so save long music as mono and let go of a song that isn't playing. Sandfall's `sandfall/web/sound.js` shows how.
 - [ ] `info.json` has an `end_user_data_statement`, and your cog deletes a player's data when Red asks it to (`red_delete_data_for_user`).
 - [ ] `info.json`'s `install_msg` (or your README) says how to get ActivityHub.
 

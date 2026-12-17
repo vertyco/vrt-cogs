@@ -1084,6 +1084,11 @@ input[type="color"]::-webkit-color-swatch {
   }
 }
 
+/* A page opened for one game never shows the menu: the bot marks it, and menu.js opens the game as soon as it runs */
+html:has(#hub-config[data-launch]) :is(.menu, .orb-scene) {
+  opacity: 0;
+}
+
 body.opening .menu {
   opacity: 0;
   pointer-events: none;

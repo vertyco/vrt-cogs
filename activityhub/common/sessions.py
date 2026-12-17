@@ -99,21 +99,47 @@ class SessionStore:
         self.sessions = {k: v for k, v in self.sessions.items() if v.ctx.author.id != user_id}
 
 
+@dataclass
+class Launch:
+    key: str
+    at: float
+    # The Activity window Discord opened for it, once Discord has said which
+    instance_id: str | None = None
+
+
 class LaunchMemory:
-    """Which game a player asked for from a command, so the menu can open it right after login"""
+    """Which game a player asked for from a command or button, so the Activity can open it instead of the menu"""
 
     def __init__(self, clock: t.Callable[[], float] = time.monotonic):
         self.clock = clock
-        self.wanted: dict[int, tuple[str, float]] = {}
+        self.wanted: dict[int, Launch] = {}
 
     def remember(self, user_id: int, key: str) -> None:
-        self.wanted[user_id] = (key, self.clock())
+        self.wanted[user_id] = Launch(key, self.clock())
+
+    def opened(self, user_id: int, instance_id: str | None) -> None:
+        launch = self.wanted.get(user_id)
+        if launch is not None:
+            launch.instance_id = instance_id
+
+    def expected(self, instance_id: str) -> str | None:
+        """
+        The game the next page opened in this window is for, as far as anyone can tell before its player logs in.
+        None when players in the window wait for different games. Only take() says what a player really asked for
+        """
+        now = self.clock()
+        keys = {
+            launch.key
+            for launch in self.wanted.values()
+            if launch.instance_id == instance_id and now - launch.at <= LAUNCH_TTL
+        }
+        return keys.pop() if len(keys) == 1 else None
 
     def take(self, user_id: int) -> str | None:
-        entry = self.wanted.pop(user_id, None)
-        if entry is None or self.clock() - entry[1] > LAUNCH_TTL:
+        launch = self.wanted.pop(user_id, None)
+        if launch is None or self.clock() - launch.at > LAUNCH_TTL:
             return None
-        return entry[0]
+        return launch.key
 
     def forget_user(self, user_id: int) -> None:
         self.wanted.pop(user_id, None)

@@ -77,15 +77,30 @@ class HubRoutes:
         app.router.add_get("/", self.menu_page)
 
     async def menu_page(self, request: web.Request) -> web.Response:
-        """The menu, with the login settings written in so the page doesn't wait on a request for them"""
+        """
+        The menu, with the login settings written in so the page doesn't wait on a request for them, and the game a
+        launch button asked for, so the page loads that game during the login instead of showing the menu first
+        """
         html = (self.server.web_dir / "index.html").read_text(encoding="utf-8")
         # Escaping "<" keeps the JSON from closing the script tag early
-        config = json.dumps(self.client_config()).replace("<", "\\u003c")
+        launch = await self.expected_launch(request.query.get("instance_id"))
+        config = json.dumps({**self.client_config(), "launch": launch}).replace("<", "\\u003c")
+        # The mark hides the menu from the very first frame (menu.css)
+        mark = " data-launch" if launch else ""
         tags = (
             f'<base href="/hub/{self.server.hub_build()}/" />'
-            f'<script type="application/json" id="hub-config">{config}</script>'
+            f'<script type="application/json" id="hub-config"{mark}>{config}</script>'
         )
         return web.Response(text=inject_head(html, tags), content_type="text/html", headers=NO_CACHE)
+
+    async def expected_launch(self, instance_id: str | None) -> dict | None:
+        """The menu's entry for the game this window was opened for. Nobody is logged in yet, so the login still decides"""
+        key = self.hub.launches.expected(instance_id) if instance_id else None
+        game = self.hub.registry.games.get(key)
+        # A game hidden from some players is named only after the login
+        if game is None or self.server.private(key):
+            return None
+        return (await asyncio.to_thread(games_json, [game]))[0]
 
     async def hub_file(self, request: web.Request) -> web.StreamResponse:
         # Any build code is accepted: it only exists so caches see a new address when files change. Only the

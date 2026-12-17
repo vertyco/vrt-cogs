@@ -102,6 +102,8 @@ const page = {
   screenWatch: null,
   // The settings panel (settings.js)
   settings: null,
+  // The player left the game this page was opened for before the login was done
+  wentBack: false,
 };
 const sounds = new MenuSounds();
 const frameRate = new FrameRate();
@@ -148,7 +150,10 @@ async function start() {
     onStat: (text) => frameRate.setStat(text),
     onLatency: (ms) => frameRate.setLatency(ms),
     // Shown until the menu loads, which hides it, in case Discord answers after all
-    onDiscordSilent: (text) => showNotice(text),
+    onDiscordSilent: (text) => {
+      closeExpected();
+      showNotice(text);
+    },
     onHeat: heatChanged,
   });
   page.host.cover("fps", frameRate.node);
@@ -168,8 +173,9 @@ async function start() {
   });
   buildOrbParts();
   bindOrb();
+  openExpected();
   // A remembered Orb look has its scene behind the placeholders from the start
-  if (orbTheme()) {
+  if (orbTheme() && !page.host.frame) {
     drawOrbWeb();
   }
   page.hold = new PressHold((node) => Boolean(node.closest?.(PEOPLE_LISTS)), redrawPeople);
@@ -191,6 +197,7 @@ async function start() {
     await page.host.loggedIn;
   } catch (e) {
     console.error(e);
+    closeExpected();
     doneLoading();
     showNotice(`Couldn't log in to Discord: ${e.message}`);
     return;
@@ -199,6 +206,31 @@ async function start() {
     showNotice("Preview: open this from Discord to play online and to save settings.");
   }
   await loadState();
+}
+
+// A page opened for one game loads it during the login. The login then says whether the player really gets it
+function openExpected() {
+  const game = page.host.expected;
+  if (game) {
+    page.host.setGames([game]);
+    // A game this device can't open says why once the menu is there
+    if (page.host.canOpen(game.key)) {
+      openGame(game.key);
+    }
+  }
+  // From here on an open game hides the menu by itself
+  $("hub-config")?.removeAttribute("data-launch");
+}
+
+// Back to the loading menu: the login failed, or gave the player no game or another one
+function closeExpected() {
+  if (page.host.frame) {
+    page.host.closeGame(false);
+    sounds.setInMenu(true);
+    if (orbTheme()) {
+      drawOrbWeb();
+    }
+  }
 }
 
 // The login brings the first menu with it; later loads ask the bot again
@@ -216,6 +248,7 @@ async function loadState() {
   try {
     page.state = await fetchState();
   } catch (e) {
+    closeExpected();
     doneLoading();
     if (e.status === 401 && !page.retried) {
       await sessionExpired();
@@ -230,12 +263,32 @@ async function loadState() {
   if (page.host.inDiscord) {
     hideNotice();
   }
+  const launch = page.wentBack ? null : page.state.launch;
+  page.host.setGames(page.state.games);
+  if (launch && page.host.canOpen(launch)) {
+    openLaunch(launch);
+    return;
+  }
+  closeExpected();
   render();
   mark("menu shown");
   // A launch this device can't open says why, and the menu's music plays as usual
-  if (!page.state.launch || !openGame(page.state.launch)) {
-    sounds.playFile("menu");
+  if (launch) {
+    page.host.refuseOpen(launch);
   }
+  sounds.playFile("menu");
+}
+
+// Straight to the game a launch button asked for, which may already be loading. The menu is only drawn once the
+// player comes back to it (gameClosed), so drawing it never holds the game up
+function openLaunch(key) {
+  doneLoading();
+  applyLook(page.state.look);
+  rememberLook(page.state.look);
+  if (page.host.gameKey !== key) {
+    openGame(key);
+  }
+  mark("launched game opened");
 }
 
 // The bot restarted and forgot every session. The menu never reloads inside Discord (Discord allows one
@@ -273,22 +326,26 @@ function hideNotice() {
 }
 
 // The cards, the pills, Join and a launch all come here. A game the player can't open on this device or in this place
-// says so instead, and false comes back
+// says so instead
 function openGame(key, follow = null) {
   if (!page.host.canOpen(key)) {
     page.host.refuseOpen(key);
-    return false;
+    return;
   }
   page.settings.close();
   hideHover();
   page.selected = key;
   sounds.setInMenu(false);
   page.host.openGame(key, follow);
-  return true;
 }
 
 function gameClosed() {
   sounds.setInMenu(true);
+  // Back was pressed during the login, so the menu shows once the login is done
+  if (!page.state) {
+    page.wentBack = true;
+    return;
+  }
   page.intro = true;
   render();
   sounds.play("back");

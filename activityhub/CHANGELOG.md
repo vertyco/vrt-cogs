@@ -1,5 +1,13 @@
 # ActivityHub Changelog
 
+## 0.20.2
+
+- A button or command that opens one game goes straight to it. The game's icon and name show from the start, and the game loads while Discord logs the player in. Before, the menu showed during the login, was drawn in full, and only then did the game start loading.
+- The menu no longer pauses the music, podcast or audiobook a player has on in another app on their phone. On an iPhone, the menu's background loop is now silent when the phone is switched to silent, like the other menu sounds.
+- The menu's background loop and the tick when moving between games are a third quieter.
+- The background loop repeats without a click, and its file is about half the size.
+- DEVELOPERS.md: the checklist asks for all sound to go through Web Audio, never an `<audio>` or `<video>` element. The launch section says a game's page now loads during the login.
+
 ## 0.20.1
 
 - `[p]activities` posts the **Open Activity Hub** button again. The Activity link from 0.20.0 showed Discord's invitation card, but its Play button failed with "Failed to launch activity" on phones, and the press never reached the bot.

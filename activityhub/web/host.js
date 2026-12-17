@@ -95,10 +95,11 @@ export function mark(step) {
   console.info(`ActivityHub: ${step} at ${Math.round(performance.now())} ms`);
 }
 
-// The page carries the login settings, so it doesn't wait on a request for them
-async function loginConfig() {
+// What the bot wrote into the page: the login settings, so it doesn't wait on a request for them, and the game a
+// launch button asked for
+function pageConfig() {
   const tag = document.getElementById("hub-config");
-  return tag ? JSON.parse(tag.textContent) : request("/hub/api/config");
+  return tag ? JSON.parse(tag.textContent) : null;
 }
 
 async function authorize(sdk, scopes) {
@@ -172,6 +173,8 @@ export class Host {
     // "desktop" or "mobile" inside Discord. The preview has none, so every game opens there
     const platform = params.get("platform");
     this.platform = this.inDiscord && PLATFORMS.includes(platform) ? platform : null;
+    // The game this window was opened for, as the menu's list has it, or null. Only the bot's best guess until the login
+    this.expected = this.inDiscord ? (pageConfig()?.launch ?? null) : null;
     this.sdk = null;
     this.scopes = ["identify"];
     this.login = null;
@@ -214,7 +217,7 @@ export class Host {
     if (!this.inDiscord) {
       return null;
     }
-    const config = await loginConfig();
+    const config = pageConfig() ?? (await request("/hub/api/config"));
     this.scopes = config.scopes;
     this.sdk = new DiscordSDK(config.client_id);
     // Outside Discord nothing ever answers, like when a game frame's address is opened in a tab of its own
@@ -405,6 +408,14 @@ export class Host {
     if (frame !== this.frame || !frame.classList.contains("loading")) {
       return;
     }
+    // A game that loaded during the login has nothing to show before it, so its splash stays until then
+    if (this.inDiscord && !this.login) {
+      this.loggedIn.then(
+        () => this.showGame(frame),
+        (e) => console.debug("ActivityHub: no game to show without a login", e),
+      );
+      return;
+    }
     clearTimeout(this.showTimer);
     frame.classList.remove("loading");
     const fade = frame.animate([{ opacity: 0 }, { opacity: 1 }], {
@@ -474,7 +485,8 @@ export class Host {
     if (this.platform && game?.platforms && !game.platforms.includes(this.platform)) {
       return game.platforms[0];
     }
-    if (this.inDiscord && game?.opensIn === "server" && !this.login?.player?.guildId) {
+    // Before the login nobody knows the place
+    if (this.inDiscord && this.login && game?.opensIn === "server" && !this.login.player?.guildId) {
       return "server";
     }
     return null;
