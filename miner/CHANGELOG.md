@@ -1,5 +1,9 @@
 # Miner Changelog
 
+## 1.11.6
+
+- **Change**: The Closer now needs the Finisher role 15 times instead of 50. Finisher can only go to a miner who is not already the Breaker or the Stabilizer, so strong, clean miners rarely get it, and nobody had come close to 50. Miners who already have 15 unlock it the next time they mine.
+
 ## 1.11.5
 
 - **Fix**: A cog installed on a Windows network share (a path like `\\server\share`) now fails to load with a clear message saying so. The check for it never matched, so the cog loaded and its database setup failed later with a confusing error.

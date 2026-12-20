@@ -572,7 +572,7 @@ ACHIEVEMENTS: tuple[AchievementDef, ...] = (
         50,
     ),
     counter(
-        "role_finisher_50", "The Closer", "Role Mastery", "Earn the Finisher role 50 times.", "role_finisher_total", 50
+        "role_finisher_15", "The Closer", "Role Mastery", "Earn the Finisher role 15 times.", "role_finisher_total", 15
     ),
     AchievementDef(
         "role_tag_team",
