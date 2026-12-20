@@ -41,6 +41,7 @@ def interaction(in_guild=True):
         user=SimpleNamespace(id=MEMBER_ID),
         guild=SimpleNamespace(id=GUILD_ID) if in_guild else None,
         guild_id=GUILD_ID if in_guild else None,
+        channel_id=77,
         response=FakeResponse(),
     )
 

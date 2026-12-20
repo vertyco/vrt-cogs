@@ -9,6 +9,7 @@ from redbot.core.i18n import Translator
 from ..abc import MixinMeta
 from ..common.discord_api import LAUNCH_COMMAND, activities_enabled, launch_activity
 from ..common.games import Game
+from ..common.sessions import ActivityContext
 from ..views.launch import (
     STYLES,
     LaunchButton,
@@ -102,9 +103,24 @@ class UserCommands(MixinMeta):
                 # Otherwise the game would open by itself the next time this player opens the menu
                 self.launches.forget_user(interaction.user.id)
             return False
-        if key is not None:
+        # A presser the game hides from keeps the launch without a window, so their page shows the menu during the login
+        game = self.registry.games.get(key) if key is not None else None
+        if game is not None and await game.visible_to(self.launch_context(interaction, instance_id)):
             self.launches.opened(interaction.user.id, instance_id)
         return True
+
+    def launch_context(self, interaction: discord.Interaction, instance_id: str | None) -> ActivityContext:
+        """
+        The presser as a game's "visible" sees them. A server the bot isn't in counts as no server, like the login's
+        HubServer.make_context
+        """
+        return ActivityContext(
+            author=interaction.user,
+            guild=self.bot.get_guild(interaction.guild_id) if interaction.guild_id else None,
+            channel_id=interaction.channel_id,
+            instance_id=instance_id or "",
+            bot=self.bot,
+        )
 
     async def launch_allowed(self, interaction: discord.Interaction, key: str) -> bool:
         if key not in self.registry.games:

@@ -1,5 +1,9 @@
 # ActivityHub Changelog
 
+## 0.20.3
+
+- A button that opens one game now goes straight to it for games that only show to some players (with `visible`), like it already did for every other game. The bot asks the game about the player when the button is pressed. Before, those games showed the menu during the login and opened only after it. A player the game hides from still gets the menu, as before.
+
 ## 0.20.2
 
 - A button or command that opens one game goes straight to it. The game's icon and name show from the start, and the game loads while Discord logs the player in. Before, the menu showed during the login, was drawn in full, and only then did the game start loading.

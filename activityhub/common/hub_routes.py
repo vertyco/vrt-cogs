@@ -94,11 +94,13 @@ class HubRoutes:
         return web.Response(text=inject_head(html, tags), content_type="text/html", headers=NO_CACHE)
 
     async def expected_launch(self, instance_id: str | None) -> dict | None:
-        """The menu's entry for the game this window was opened for. Nobody is logged in yet, so the login still decides"""
+        """
+        The menu's entry for the game this window was opened for. A launch only has a window once its presser passed
+        the game's "visible" check (UserCommands.launch). Nobody is logged in yet, so the login still decides
+        """
         key = self.hub.launches.expected(instance_id) if instance_id else None
         game = self.hub.registry.games.get(key)
-        # A game hidden from some players is named only after the login
-        if game is None or self.server.private(key):
+        if game is None:
             return None
         return (await asyncio.to_thread(games_json, [game]))[0]
 
