@@ -301,6 +301,7 @@ class Owner(MixinMeta):
             await ctx.send(_("Server no longer ignored."))
         else:
             self.db.ignored_guilds.append(guild_id)
+            self.voice_tracking.pop(guild_id, None)
             await ctx.send(_("Server ignored."))
         self.save()
 

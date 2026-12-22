@@ -111,6 +111,8 @@ class VoiceTracking(Base):
     not_gaining_xp: bool  # If the user currently shouldnt gain xp (if solo or deafened is ignored ect..)
     not_gaining_xp_time: float  # Total time user wasnt gaining xp
     stopped_gaining_xp_at: t.Union[float, None]  # Time when user last stopped gaining xp
+    stream_time: float = 0.0  # Total time user was streaming while gaining xp
+    stream_started_at: t.Union[float, None] = None  # Time when the current stream started counting
 
 
 class Profile(Base):
@@ -328,7 +330,7 @@ class GuildSettings(Base):
     ignore_invisible: bool = True  # Ignore XP while status is invisible in voice chat
 
     # Bonuses
-    streambonus: t.List[int] = []  # Bonus voice XP for streaming in voice Example: [2, 5]
+    streambonus: t.Optional[t.List[int]] = []  # Bonus voice XP for streaming in voice Example: [2, 5]
     appbonus: AppBonus = AppBonus()  # Application bonuses for voice and messages
     rolebonus: RoleBonus = RoleBonus()
     channelbonus: ChannelBonus = ChannelBonus()
@@ -355,8 +357,8 @@ class GuildSettings(Base):
     notifylog: int = 0  # Notify member of level up in a set channel
     notifydm: bool = False  # Notify member of level up in DMs
     notifymention: bool = False  # Mention the user when sending a level up message
-    role_awarded_dm: str = ""  # Role awarded message in DM
-    levelup_dm: str = ""  # Level up message in DM
+    role_awarded_dm: t.Optional[str] = ""  # Role awarded message in DM
+    levelup_dm: t.Optional[str] = ""  # Level up message in DM
     role_awarded_msg: t.Optional[str] = ""  # Role awarded message in guild
     levelup_msg: t.Optional[str] = ""  # Level up message in guild
 

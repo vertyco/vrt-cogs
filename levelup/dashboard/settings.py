@@ -637,12 +637,12 @@ async def handle_settings_page(
         )
         streambonus_min = wtforms.IntegerField(
             _("Stream Bonus Min"),
-            default=conf.streambonus[0] if len(conf.streambonus) >= 2 else 0,
+            default=conf.streambonus[0] if conf.streambonus else 0,
             render_kw=kw(placeholder="0", tooltip=_("Extra minimum voice XP bonus per minute while streaming.")),
         )
         streambonus_max = wtforms.IntegerField(
             _("Stream Bonus Max"),
-            default=conf.streambonus[1] if len(conf.streambonus) >= 2 else 0,
+            default=conf.streambonus[1] if conf.streambonus else 0,
             render_kw=kw(placeholder="0", tooltip=_("Extra maximum voice XP bonus per minute while streaming.")),
         )
 
@@ -1077,8 +1077,8 @@ async def handle_settings_page(
             payload["channelbonus"]["voice"] = parse_bonus_fields(raw_form, "channelbonus_voice", int)
             payload["presencebonus"]["msg"] = parse_bonus_fields(raw_form, "presencebonus_msg", str)
             payload["presencebonus"]["voice"] = parse_bonus_fields(raw_form, "presencebonus_voice", str)
-            payload["appbonus"]["msg"] = parse_bonus_fields(raw_form, "appbonus_msg", str)
-            payload["appbonus"]["voice"] = parse_bonus_fields(raw_form, "appbonus_voice", str)
+            payload["appbonus"]["msg"] = parse_bonus_fields(raw_form, "appbonus_msg", str.upper)
+            payload["appbonus"]["voice"] = parse_bonus_fields(raw_form, "appbonus_voice", str.upper)
 
             # Command requirements/cooldowns (from structured dynamic rows)
             payload["cmd_requirements"] = parse_cmd_requirement_fields(raw_form)

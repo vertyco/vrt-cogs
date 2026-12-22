@@ -9,7 +9,7 @@ from rapidfuzz import fuzz
 from redbot.core import commands
 
 from ..abc import MixinMeta
-from ..common import const
+from ..common import const, utils
 
 log = logging.getLogger("red.vrt.levelup.listeners.messages")
 
@@ -96,7 +96,7 @@ class MessageListener(MixinMeta):
         if message.author.bot and self.db.ignore_bots:
             return
         # Check if guild is in the master ignore list
-        if str(message.guild.id) in self.db.ignored_guilds:
+        if message.guild.id in self.db.ignored_guilds:
             return
         # Ignore webhooks
         if not isinstance(message.author, discord.Member):
@@ -242,14 +242,11 @@ class MessageListener(MixinMeta):
             xp_to_add += random.randint(bonus_min, bonus_max)
             log.debug(f"Adding {presence_status} presence bonus to {message.author.name} in {message.guild.name}")
 
-        # Add application bonus if the user is using a specific application
-        if hasattr(message.author, "activity") and message.author.activity:
-            activity_name = getattr(message.author.activity, "name", "").upper()
-            if activity_name and activity_name in conf.appbonus.msg:
-                app_bonus_min, app_bonus_max = conf.appbonus.msg[activity_name]
-                app_bonus = random.randint(app_bonus_min, app_bonus_max)
-                xp_to_add += app_bonus
-                log.debug(f"Adding {app_bonus} application bonus XP to {message.author.name} for using {activity_name}")
+        # Stack the bonus of each configured application the user is running
+        for app_name, (bonus_min, bonus_max) in utils.get_app_bonuses(message.author, conf.appbonus.msg).items():
+            app_bonus = random.randint(bonus_min, bonus_max)
+            xp_to_add += app_bonus
+            log.debug(f"Adding {app_bonus} application bonus XP to {message.author.name} for using {app_name}")
 
         # Add the xp to the role groups
         for role_id in role_ids:

@@ -1,3 +1,14 @@
+# [5.2.15] (2026-12-22)
+
+## Bug Fixes
+
+- The voice stream bonus (`[p]levelset voice streambonus`) now gives XP. It could be set and showed up in the settings, but voice XP never used it. The bonus is paid per minute for the time a member was streaming and earning voice XP, not for their whole time in the channel
+- Removing the stream bonus, the level-up DM text or the level-up role DM text no longer stops LevelUp from loading its data after the next restart. Data files already saved that way load again
+- The allowed roles list now applies to voice XP too. Members without an allowed role kept earning XP in voice channels
+- Application bonuses now check everything a member is running, not only the first activity Discord lists. A custom status or a second app could hide the game. Someone running two apps that both have a bonus gets both
+- Application bonuses set on the dashboard page now pay out. Names were saved as typed, but only names in capitals ever matched
+- Servers on the bot owner's ignore list (`[p]levelowner ignore`) no longer earn message or voice XP. The message check never matched, and voice had no check
+
 # [5.2.14] (2026-10-23)
 
 ## Security

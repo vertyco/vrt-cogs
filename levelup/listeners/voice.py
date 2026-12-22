@@ -8,6 +8,7 @@ import discord
 from redbot.core import commands
 
 from ..abc import MixinMeta
+from ..common import utils
 from ..common.models import GuildSettings, VoiceTracking
 
 log = logging.getLogger("red.vrt.levelup.listeners.voice")
@@ -21,7 +22,7 @@ class VoiceListener(MixinMeta):
             initialized = 0
             perf = perf_counter()
             for guild in self.bot.guilds:
-                if guild.id not in self.db.configs:
+                if guild.id not in self.db.configs or guild.id in self.db.ignored_guilds:
                     continue
                 conf = self.db.get_conf(guild)
                 if not conf.enabled:
@@ -41,7 +42,8 @@ class VoiceListener(MixinMeta):
         perf: float = None,
         state: discord.VoiceState = None,
     ) -> VoiceTracking:
-        earning_xp = self.can_gain_exp(conf, member, state or member.voice)
+        state = state or member.voice
+        earning_xp = self.can_gain_exp(conf, member, state)
         return self.voice_tracking[member.guild.id].setdefault(
             member.id,
             VoiceTracking(
@@ -49,8 +51,17 @@ class VoiceListener(MixinMeta):
                 not_gaining_xp=not earning_xp,
                 not_gaining_xp_time=0.0,
                 stopped_gaining_xp_at=perf if not earning_xp else None,
+                stream_started_at=perf if earning_xp and state.self_stream else None,
             ),
         )
+
+    def track_stream(self, data: VoiceTracking, streaming: bool, perf: float) -> None:
+        """Start or stop the stream clock, streaming should only be True if the user is also earning exp"""
+        if streaming and data.stream_started_at is None:
+            data.stream_started_at = perf
+        elif not streaming and data.stream_started_at is not None:
+            data.stream_time += perf - data.stream_started_at
+            data.stream_started_at = None
 
     @commands.Cog.listener()
     async def on_member_update(self, before: discord.Member, after: discord.Member) -> None:
@@ -77,6 +88,8 @@ class VoiceListener(MixinMeta):
         self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState
     ):
         if member.bot and self.db.ignore_bots:
+            return
+        if member.guild.id in self.db.ignored_guilds:
             return
         conf = self.db.get_conf(member.guild)
         if not conf.enabled:
@@ -105,8 +118,9 @@ class VoiceListener(MixinMeta):
                 user_data.not_gaining_xp = True
                 user_data.stopped_gaining_xp_at = perf
             else:
-                # No meaningful state change, just return
+                # No change in whether they earn exp
                 pass
+            self.track_stream(user_data, earning_xp and after.self_stream, perf)
             return
 
         # Case 1: User joins VC
@@ -129,6 +143,7 @@ class VoiceListener(MixinMeta):
                     log.debug(f"{m.name} no longer earning xp in {after.channel.name} in {member.guild}")
                     user_data.not_gaining_xp = True
                     user_data.stopped_gaining_xp_at = perf
+                self.track_stream(user_data, earning_xp and m.voice.self_stream, perf)
             # No exp needs to be added here so just return
             return
 
@@ -164,6 +179,7 @@ class VoiceListener(MixinMeta):
         # Add whatever time is left that the user wasnt gaining exp to their total time not gaining exp
         if data.not_gaining_xp and data.stopped_gaining_xp_at:
             data.not_gaining_xp_time += perf - data.stopped_gaining_xp_at
+        self.track_stream(data, False, perf)
         # Calculate the total time the user spent in the VC
         total_time_in_voice = perf - data.joined
         # Effective time is the total time minus the time they weren't earning exp
@@ -192,16 +208,11 @@ class VoiceListener(MixinMeta):
             if role_id in role_ids:
                 xp_to_add += random.randint(bonus_min, bonus_max) * (effective_time / 60)
 
-        # Add application bonus if the user was using a specific application
-        if hasattr(member, "activity") and member.activity:
-            activity_name = getattr(member.activity, "name", "").upper()
-            if activity_name and activity_name in conf.appbonus.voice:
-                app_bonus_min, app_bonus_max = conf.appbonus.voice[activity_name]
-                app_bonus = random.randint(app_bonus_min, app_bonus_max) * (effective_time / 60)
-                xp_to_add += app_bonus
-                log.debug(
-                    f"Adding {round(app_bonus, 2)} application bonus XP to {member.name} for using {activity_name}"
-                )
+        # Stack the bonus of each configured application the user is running
+        for app_name, (bonus_min, bonus_max) in utils.get_app_bonuses(member, conf.appbonus.voice).items():
+            app_bonus = random.randint(bonus_min, bonus_max) * (effective_time / 60)
+            xp_to_add += app_bonus
+            log.debug(f"Adding {round(app_bonus, 2)} application bonus XP to {member.name} for using {app_name}")
 
         # Add presence bonus if applicable
         presence_status = str(member.status).lower()  # 'online', 'idle', 'dnd', 'offline'
@@ -212,6 +223,12 @@ class VoiceListener(MixinMeta):
             log.debug(
                 f"Adding {round(presence_bonus, 2)} presence bonus XP to {member.name} for {presence_status} status"
             )
+
+        # Add stream bonus for the time they were streaming
+        if conf.streambonus and data.stream_time > 0:
+            stream_bonus = random.randint(*conf.streambonus) * (data.stream_time / 60)
+            xp_to_add += stream_bonus
+            log.debug(f"Adding {round(stream_bonus, 2)} stream bonus XP to {member.name}")
 
         # Add the exp to the user
         if xp_to_add:
@@ -242,6 +259,7 @@ class VoiceListener(MixinMeta):
                     log.debug(f"{m.name} no longer earning xp in {channel.name} in {member.guild}")
                     user_data.not_gaining_xp = True
                     user_data.stopped_gaining_xp_at = perf
+                self.track_stream(user_data, earning_xp and m.voice.self_stream, perf)
 
         # Save the changes (throttled, like message XP, so voice traffic doesn't rewrite the whole file each time)
         self.save(False)
@@ -274,6 +292,8 @@ class VoiceListener(MixinMeta):
         elif conf.ignore_invisible and member.status.name == "offline":
             addxp = False
         elif any(role.id in conf.ignoredroles for role in member.roles):
+            addxp = False
+        elif conf.allowedroles and not any(role.id in conf.allowedroles for role in member.roles):
             addxp = False
         elif member.id in conf.ignoredusers:
             addxp = False

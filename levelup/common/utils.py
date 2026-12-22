@@ -54,6 +54,12 @@ def is_discord_attachment_url(url: str) -> bool:
     return bool(DISCORD_ATTACHMENT_PATTERN.match(url))
 
 
+def get_app_bonuses(member: discord.Member, bonuses: t.Dict[str, t.List[int]]) -> t.Dict[str, t.List[int]]:
+    """Get the bonuses for every configured app the member is running, app names match in any letter case"""
+    running = {activity.name.upper() for activity in member.activities if getattr(activity, "name", None)}
+    return {app: bonus for app, bonus in bonuses.items() if app.upper() in running}
+
+
 def string_to_rgb(color: str, as_discord_color: bool = False) -> t.Union[t.Tuple[int, int, int], discord.Color]:
     if not color:
         # Return white

@@ -1047,7 +1047,7 @@ class Admin(MixinMeta):
         if not message and not conf.levelup_dm:
             return await ctx.send_help()
         if not message and conf.levelup_dm:
-            conf.levelup_dm = None
+            conf.levelup_dm = ""
             self.save()
             return await ctx.send(_("LevelUp DM message has been removed"))
         kwargs = {
@@ -1084,7 +1084,7 @@ class Admin(MixinMeta):
         if not message and not conf.role_awarded_dm:
             return await ctx.send_help()
         if not message and conf.role_awarded_dm:
-            conf.role_awarded_dm = None
+            conf.role_awarded_dm = ""
             self.save()
             return await ctx.send(_("LevelUp DM role message has been removed"))
         kwargs = {
@@ -1523,7 +1523,7 @@ class Admin(MixinMeta):
         if min_xp > max_xp:
             return await ctx.send(_("Min XP value cannot be greater than Max XP value"))
         if min_xp == 0 and max_xp == 0:
-            conf.streambonus = None
+            conf.streambonus = []
             self.save()
             return await ctx.send(_("Stream bonus has been removed"))
         conf.streambonus = [min_xp, max_xp]
