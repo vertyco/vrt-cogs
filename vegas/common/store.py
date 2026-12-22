@@ -5,11 +5,21 @@ import asyncio
 from piccolo.engine.sqlite import TransactionType
 
 from ..db.tables import BotState, CasinoSettings, GameSettings, HoldemStack, Ledger, Membership, Player, PlayerGame
-from .catalog import CASINO_DEFAULTS, GAME_DEFAULTS, GAMES, SLOTS
+from .catalog import CASINO_DEFAULTS, GAME_DEFAULTS, GAMES, HOLDEM, SLOTS
 from .games.slots import after_win, fed, seed, share
+from .ledger import BET, HAND, HELD, WIPED
 
 PLAYER_RESETS = ("cooldowns", "stats", "all")
 CASINO_RESETS = ("settings", "games", "cooldowns", "memberships", "all")
+DAY = 86400
+LEDGER = Ledger._meta.tablename
+# What a money log row gave its player, below zero when it took. A Hold'em hand moves chips between players, so the
+# hand's own change counts, and the buy-ins and cash-outs around it don't. What a full bank couldn't take of a cash-out
+# is held, so it comes off again until it's released. Every other row is what the player's bank gained or lost
+MADE = (
+    f"CASE WHEN action = '{HAND}' THEN amount WHEN game = '{HOLDEM}' AND action = '{HELD}' THEN -amount "
+    f"WHEN game = '{HOLDEM}' THEN 0 ELSE COALESCE(bank_after - bank_before, 0) END"
+)
 
 
 class Store:
@@ -208,6 +218,33 @@ class Store:
             where &= Ledger.guild_id == guild_id
         rows = await Ledger.objects().where(where).order_by(Ledger.id, ascending=False).limit(limit)
         return rows[::-1]
+
+    async def logged_since(self, scope: int) -> float | None:
+        """When the scope's oldest money log row was written"""
+        rows = await Ledger.raw(f"SELECT at FROM {LEDGER} WHERE scope = {{}} ORDER BY at LIMIT 1", scope)
+        return rows[0]["at"] if rows else None
+
+    async def earnings(self, scope: int, now: float, days: int) -> list[dict]:
+        """What players made at each game on each of the last days, counted back from now in steps of 24 hours: rows of
+        game, ago (0 for the last 24 hours) and made. A release of held winnings has no game"""
+        return await Ledger.raw(
+            f"SELECT game, CAST(({{}} - at) / {DAY} AS INTEGER) AS ago, TOTAL({MADE}) AS made "
+            f"FROM {LEDGER} WHERE scope = {{}} AND at > {{}} AND action != '{WIPED}' GROUP BY game, ago",
+            now,
+            scope,
+            now - days * DAY,
+        )
+
+    async def days_played(self, scope: int, now: float, days: int) -> int:
+        """How many players placed a bet or played a Hold'em hand on each of the last days, added up"""
+        rows = await Ledger.raw(
+            f"SELECT COUNT(*) AS played FROM (SELECT DISTINCT user_id, CAST(({{}} - at) / {DAY} AS INTEGER) "
+            f"FROM {LEDGER} WHERE scope = {{}} AND at > {{}} AND action IN ('{BET}', '{HAND}'))",
+            now,
+            scope,
+            now - days * DAY,
+        )
+        return rows[0]["played"]
 
     async def prune_ledger(self, before: float) -> None:
         await Ledger.delete().where(Ledger.at < before)

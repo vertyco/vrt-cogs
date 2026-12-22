@@ -4,7 +4,7 @@
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { money } from "../format.js";
 import { chipStack, coinSprite, flipCoin, loadArt, moveChips, sparkle } from "./art.js";
-import { ease, fit, fitted, tween } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, tween } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -32,6 +32,7 @@ const RING = { x: 450, y: 284, rx: 300, ry: 150 };
 const LAYOUTS = [[], [90], [112, 68], [90, 140, 40], [112, 68, 152, 28], [90, 140, 40, 235, 305]];
 const MOST = [112, 68, 152, 28, 235, 305];
 const EDGE = 1.16;
+const NAME_ROOM = 170;
 // Chips are drawn bigger than the kit size so a stack still reads on an upright phone
 const CHIP_SCALE = 1.35;
 // How far up each chip in a kit stack sits from the one under it
@@ -49,11 +50,6 @@ function words(text, size, fill, family = MARKS, style = {}) {
   });
   piece.anchor.set(0.5);
   return piece;
-}
-
-function shortName(name) {
-  const text = String(name || "");
-  return text.length > 11 ? `${text.slice(0, 10)}…` : text;
 }
 
 function slot(index, count) {
@@ -113,8 +109,9 @@ function setStatus(spot, status, choosing = false) {
   spot.status.style.fill = fill;
 }
 
-// One player's place: a gold ring under the viewer's chips, the stack, its number, the name and what they're doing
-function makeSpot(entry, place, mine, name, choosing) {
+// One player's place: a gold ring under the viewer's chips, the stack, its number, the name and what they're doing.
+// size(px) is how big to draw words that are px big on a wide screen
+function makeSpot(entry, place, mine, name, choosing, size) {
   const spot = new Container();
   spot.entry = { ...entry };
   spot.place = place;
@@ -130,16 +127,19 @@ function makeSpot(entry, place, mine, name, choosing) {
     spot.addChild(new Graphics().ellipse(0, 10, 48, 21).stroke({ width: 3, color: GOLD_LIGHT }));
   }
   spot.chips = new Container();
-  spot.amount = words("", 23, mine ? GOLD_LIGHT : CREAM);
+  spot.amount = words("", size(23), mine ? GOLD_LIGHT : CREAM);
   spot.amount.y = 46;
-  const tag = words(shortName(name), 19, mine ? GOLD_LIGHT : CREAM);
+  const tag = words(name, size(19), mine ? GOLD_LIGHT : CREAM);
+  fitName(tag, NAME_ROOM);
+  const height = size(19) + 11;
   const pill = new Graphics()
-    .roundRect(-tag.width / 2 - 10, -15, tag.width + 20, 30, 15)
+    .roundRect(-tag.width / 2 - 10, -height / 2, tag.width + 20, height, height / 2)
     .fill({ color: INK, alpha: 0.7 })
     .stroke({ width: 2, color: mine ? GOLD_LIGHT : GOLD, alpha: mine ? 1 : 0.5 });
-  pill.y = tag.y = 76;
-  spot.status = words("", 20, CREAM, FONT, { fontStyle: "italic" });
-  spot.status.y = 106;
+  // Under one another, however big the words are drawn
+  pill.y = tag.y = spot.amount.y + (size(23) + height) / 2 + 3;
+  spot.status = words("", size(20), CREAM, FONT, { fontStyle: "italic" });
+  spot.status.y = tag.y + (height + size(20)) / 2 + 5;
   spot.addChild(spot.chips, spot.amount, pill, tag, spot.status);
   setStack(spot, entry.status === "lost" ? 0 : entry.amount);
   setStatus(spot, entry.status, choosing);
@@ -222,7 +222,8 @@ function drawSpots(stage, parts, list, waiting) {
   const shown = folded ? list.slice(0, MOST.length - 1) : list;
   const drawn = shown.map((entry, index) => {
     const place = slot(index, count);
-    const spot = makeSpot(entry, place, entry.id === me, stage.nameOf(entry.id), waiting.has(entry.id));
+    const size = (px) => readable(parts.root, px);
+    const spot = makeSpot(entry, place, entry.id === me, stage.nameOf(entry.id), waiting.has(entry.id), size);
     parts.spots.addChild(spot);
     return spot;
   });
@@ -337,6 +338,9 @@ function sceneApi(stage, parts) {
     stage.sound.play("coin");
     const air = (k) => (k < 0.82 ? Math.sin((k / 0.82) * Math.PI) : 0);
     await Promise.all([tween(parts.shadow, { scale: 0.5 }, FLIP_MS, air), flipCoin(parts.coin, event.side, FLIP_MS)]);
+    if (parts.root.destroyed) {
+      return;
+    }
     parts.shadow.scale.set(1);
     stage.sound.play("land");
     const landed = flipPiece(event.side);

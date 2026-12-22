@@ -107,7 +107,6 @@
               </div>
             </div>
           </section>
-          <div class="moves" id="moves" hidden></div>
           <div class="seat-buttons" id="seat-buttons" hidden>
             <button type="button" class="button" id="sit">Take a seat</button>
             <button type="button" class="button" id="stand">Stand up</button>
@@ -132,17 +131,21 @@
               <button type="button" class="button small" id="max">Max</button>
               <button type="button" class="button small" id="repeat">Repeat</button>
             </div>
-            <div class="place-line">
+            <!-- One row whatever the round is doing: Bet, Go, the player's moves on their turn, or why they can't bet,
+                 so the table above the dock holds still -->
+            <div class="place-line" id="place-line">
               <button type="button" class="button primary" id="place">Bet</button>
               <button type="button" class="button" id="go" hidden>Go</button>
             </div>
+            <div class="moves" id="moves" hidden></div>
             <p class="why" id="why" hidden></p>
           </section>
           <ol class="players" id="players" aria-label="Players at this table"></ol>
         </aside>
       </main>
 
-      <p class="toast" id="toast" role="status" hidden></p>
+      <!-- A popover, so a message shows over an open panel or question too (toast in main.js) -->
+      <p class="toast" id="toast" role="status" popover="manual" hidden></p>
       <p class="news" id="news" role="status" hidden></p>
       <p class="banner" id="banner" role="status" hidden>Reconnecting...</p>
     </div>

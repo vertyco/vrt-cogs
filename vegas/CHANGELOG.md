@@ -1,5 +1,34 @@
 # Vegas Changelog
 
+## 0.7.0
+
+What players make from the casino, plus a round of fixes and polish.
+
+- The casino's settings have a new **Earnings** tab for admins (the bot owner in global mode). It says how many credits players make or lose from the casino a day, all together and for the average player, over the last 30 days. Under it every game played in that time has its last 24 hours, 7-day average and 30-day average, so a game that hands out too much stands out. The numbers come from the money log.
+
+Fixed:
+
+- Blackjack: pressing Stand up on one device while a bet was going in from another could take the bet without playing it or giving it back.
+- Resetting a player's held winnings from the settings panel now writes the same `wiped` line in the money log as `[p]vegas resetuser` does.
+- Messages like "Saved." or "You don't have enough credits for that bet." could hide behind an open panel. They now show on top of it.
+- A tap on a move button or a player's name could be lost when an update from the table arrived at the same moment.
+- Move buttons stay up when the press couldn't be sent because the connection was down, and Hold'em's Stand up can be pressed again after a reconnect.
+- The clock on a turn, and the ring around a Hold'em seat, no longer show too much time when the turn waited behind an animation or a slow load.
+- A very big bet drew hundreds of chips, which covered the table and slowed the page. A stack now stops at 12 chips.
+- Hi-Lo's Seven and the Craps payouts on the felt now show what the table really pays with its multiplier (Seven said x5 where it pays x8.5 at the default 1.7).
+- At a full table your own bet always keeps a place on the felt, instead of sometimes landing inside "+3".
+- Leaving a table in the middle of an animation, or while it is still loading, no longer causes errors or a wrong "This device couldn't draw the table" message.
+- Once the casino has closed for good, every press says why. Before, a later message could replace the reason, and the buttons then did nothing without a word.
+- Sound could stay off on iPhones after the first tap.
+- Messages at the tables use the server's own currency name instead of always saying "credits", and big numbers have commas.
+
+Easier to read and use:
+
+- Names on the tables are at least 10 px tall on phones, are cut to the room they have, and are never cut in the middle of an emoji.
+- The panel under the table keeps its height through a round: Bet, Go, your moves and the reason you can't bet share one row, so the table no longer jumps up and down.
+- Settings on a phone: the tabs no longer squash, each game's settings are a card with labelled boxes, and the picked player scrolls into view.
+- Very wide windows show the table's own picture, blurred, at the sides instead of dark bars.
+
 ## 0.6.0
 
 - Vegas now keeps a money log. Every bet, win, refund, held win, release, buy-in, top-up and cash-out is saved with the player's bank balance just before and just after, and each real Hold'em hand saves every player's chips before and after. A cash-out says why the player left: stood up, disconnected, table closed, or paid back after a crash. Rows are kept for 90 days.

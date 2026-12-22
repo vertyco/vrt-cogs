@@ -10,6 +10,7 @@ import logging
 import typing as t
 
 from redbot.core.i18n import Translator
+from redbot.core.utils.chat_formatting import humanize_number
 
 from .catalog import HOLDEM
 from .games.holdem import Action
@@ -289,10 +290,10 @@ class HoldemSeats:
         if closed:
             text = _("Texas Hold'em closed, so your chips went back to your bank.")
         else:
-            text = _("You cashed out {paid}.").format(paid=paid.paid)
+            text = _("You cashed out {paid}.").format(paid=humanize_number(paid.paid))
         if paid.held:
-            held = _("{held} is held because your bank is full. An admin can release it.").format(held=paid.held)
-            text = f"{text} {held}"
+            held = _("{held} is held because your bank is full. An admin can release it.")
+            text = f"{text} {held.format(held=humanize_number(paid.held))}"
         return text
 
     async def show_empty(self, number: int) -> None:

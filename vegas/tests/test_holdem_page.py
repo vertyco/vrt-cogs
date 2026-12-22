@@ -1506,7 +1506,7 @@ RANK_NAMES = [
 ]
 # What each row of the chart shows, read off the page: its name, then its five cards
 CHART = """
-return [...document.querySelectorAll('#panel-body .rank-chart li')].map((row) => ({
+return [...document.querySelectorAll('#panel-body .rank-chart:not(.pay-chart) li')].map((row) => ({
   name: row.querySelector('.rank-name').textContent,
   cards: [...row.querySelectorAll('.mini-card')].map((card) => ({
     text: card.textContent,
@@ -1555,7 +1555,7 @@ def test_an_admin_changes_the_cut_and_sees_it_in_the_house_rules(driver, live):
     live.user_id = fakes.MANAGER_ID
     open_casino(driver, live)
     driver.find_element(By.ID, "open-settings").click()
-    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 5")
+    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 6")
     driver.find_element(By.XPATH, "//nav[@id='panel-tabs']/button[text()='Games']").click()
     row = driver.find_element(By.XPATH, "//table[contains(@class,'grid')]//tr[td[text()=\"Texas Hold'em\"]]")
     cells = row.find_elements(By.TAG_NAME, "td")

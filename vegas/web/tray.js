@@ -33,8 +33,9 @@ function $(id) {
 }
 
 export class Tray {
-  constructor(game, { onBet, onGo, onPreview, sound }) {
+  constructor(game, { onBet, onGo, onPreview, sound, currency }) {
     this.game = game;
+    this.currency = currency;
     this.onBet = onBet;
     this.onGo = onGo;
     // Told the bet (All In's multiplier) whenever it changes, so the scene can show what it would win
@@ -52,6 +53,7 @@ export class Tray {
     // ("" once the bet changes)
     this.blocked = "";
     this.hint = "";
+    this.canGo = false;
     this.spinning = false;
     // What an All In spin staked, its balance and multiplier, so the tray keeps saying it while the wheel turns
     this.staked = null;
@@ -264,7 +266,7 @@ export class Tray {
     if (this.amount < least) {
       this.hint = `Pick a bet of at least ${money(least)}.`;
     } else if (this.amount > this.balance) {
-      this.hint = "You don't have enough credits for that bet.";
+      this.hint = `You don't have enough ${this.currency()} for that bet.`;
     }
     if (this.hint) {
       this.showWhy();
@@ -297,12 +299,12 @@ export class Tray {
     this.onBet({ t: "pull", multiplier });
   }
 
-  // Why the player can't bet, under the tray. At Slots and All In the status line already says what is spinning, and
-  // All In's warning says it when the balance is gone
+  // Why the player can't bet, where the Bet button was. At Slots and All In the status line already says what is
+  // spinning, and All In's warning says it when the balance is gone. Once they've bet, Go takes the place
   showWhy() {
     const why = this.blocked || this.hint;
     const said = ["slots", "allin"].includes(this.game) && this.spinning;
-    $("why").hidden = !why || said || (this.game === "allin" && this.balance <= 0);
+    $("why").hidden = !why || said || this.canGo || (this.game === "allin" && this.balance <= 0);
     $("why").textContent = why;
   }
 
@@ -312,12 +314,15 @@ export class Tray {
   render({ blocked, canGo, balance, spinning = false }) {
     this.balance = balance;
     this.blocked = blocked || "";
+    this.canGo = canGo;
     this.spinning = spinning;
     $("tray").classList.toggle("blocked", Boolean(blocked));
     this.showWhy();
     $("go").hidden = !canGo;
     const allIn = this.game === "allin";
     $("place").hidden = canGo || (Boolean(blocked) && !allIn) || this.game === "slots";
+    $("place-line").hidden = $("place").hidden && !canGo;
+    $("repeat").disabled = this.last === null;
     if (allIn) {
       $("place").disabled = Boolean(blocked);
     }

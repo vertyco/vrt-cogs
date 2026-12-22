@@ -9,7 +9,7 @@ from redbot.core.utils.chat_formatting import humanize_number
 from ..abc import MixinMeta
 from ..common.catalog import CREDIT
 from ..common.info import casino_info, player_stats, tiers
-from ..common.ledger import HISTORY_ROWS, WIPED, history_lines
+from ..common.ledger import HISTORY_ROWS, history_lines
 from ..views.choose import ask, confirm
 from ..views.dynamic_menu import DynamicMenu
 from ..views.tiers import Designer, TierReader
@@ -101,10 +101,10 @@ class VegasCommands(MixinMeta):
         """Release a player's winnings held by the payout limit"""
         scope = await self.scope_of(ctx)
         pending = (await self.store.player(scope, player.id)).pending
-        if pending <= 0:
-            await ctx.send(_("They don't have any credits pending."))
-            return
         currency = await self.bank.currency(ctx.guild)
+        if pending <= 0:
+            await ctx.send(_("They don't have any {currency} pending.").format(currency=currency))
+            return
         question = _("{player} has {amount} {currency} pending. Release them?")
         if not await confirm(
             ctx, question.format(player=player.display_name, amount=humanize_number(pending), currency=currency)
@@ -154,12 +154,7 @@ class VegasCommands(MixinMeta):
         what = await ask(ctx, question, player_resets(), danger=("all",))
         if what is None:
             return
-        async with self.money.lock(scope, player.id):
-            # Everything deletes the player's row, held winnings included, so the money log says where they went
-            pending = (await self.store.player(scope, player.id)).pending if what == "all" else 0
-            await self.store.reset_player(scope, player.id, what)
-            if pending > 0:
-                await self.money.record(scope, player, "", WIPED, pending, None, None, f"reset by {ctx.author.name}")
+        await self.money.reset(scope, player, what, ctx.author.name)
         await self.refresh(scope)
         text = _("{admin} reset {player}: {what}.")
         await ctx.send(

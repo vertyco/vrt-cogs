@@ -8,7 +8,7 @@ from redbot.core.i18n import Translator
 from ..abc import MixinMeta
 from .catalog import GAMES, global_bank_needed
 from .edits import clean_casino, clean_game, whole
-from .info import casino_info, player_stats, tiers
+from .info import casino_info, earnings, player_stats, tiers
 from .memberships import clean_membership, open_tier_warning
 from .perms import can_manage
 from .store import CASINO_RESETS
@@ -36,6 +36,7 @@ class Actions(MixinMeta):
             "rules": self.act_rules,
             "memberships": self.act_memberships,
             "settings": self.act_settings,
+            "earnings": self.act_earnings,
             "save_casino": self.act_save_casino,
             "save_game": self.act_save_game,
             "save_membership": self.act_save_membership,
@@ -115,6 +116,12 @@ class Actions(MixinMeta):
             "roles": roles,
             "open_tier_warning": open_tier_warning(),
         }
+
+    async def act_earnings(self, ctx, data: dict) -> dict:
+        scope, problem = await self.gate(ctx, manage=True)
+        if problem:
+            return {"error": problem}
+        return await earnings(self.store, scope, self.money.clock())
 
     async def act_save_casino(self, ctx, data: dict) -> dict:
         scope, problem = await self.gate(ctx, manage=True)
@@ -200,14 +207,15 @@ class Actions(MixinMeta):
         who = self.find_person(ctx, data.get("user_id"), scope)
         if who is None:
             return {"error": _("That player isn't here.")}
-        problem = await self.update_player(scope, who, data.get("op"), data)
+        problem = await self.update_player(scope, who, data.get("op"), data, ctx.author.name)
         if problem:
             return {"error": problem}
         await self.refresh(scope)
         return await player_stats(self.store, self.money, scope, who)
 
-    async def update_player(self, scope: int, who, op: t.Any, data: dict) -> str | None:
-        """Give or revoke a tier, release held winnings, or reset the player. Returns a problem, or None"""
+    async def update_player(self, scope: int, who, op: t.Any, data: dict, admin: str) -> str | None:
+        """Give or revoke a tier, release held winnings, or reset the player. admin is who asked, for the money log.
+        Returns a problem, or None"""
         if op == "assign":
             tier_id = whole(data.get("membership_id"))
             if tier_id is None or not await self.store.assign_membership(scope, who.id, tier_id):
@@ -217,7 +225,7 @@ class Actions(MixinMeta):
         elif op == "release":
             return (await self.money.release(scope, who))[1]
         elif op in ("reset_cooldowns", "reset_stats", "reset_all"):
-            await self.store.reset_player(scope, who.id, op.removeprefix("reset_"))
+            await self.money.reset(scope, who, op.removeprefix("reset_"), admin)
         else:
             return _("Unknown change.")
         return None

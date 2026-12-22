@@ -3,7 +3,7 @@
 // The scene contract is the comment at the top of the stand-in scene in this folder.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { chipStack, coinSprite, loadArt, sparkle } from "./art.js";
-import { ease, fit, fitted, tween } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, tween } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -20,7 +20,6 @@ const SPOT_GAP = 58;
 // Two players' chips fit in front of each cup; any more fold into a "+N"
 const SPOTS_PER_CUP = 2;
 const DEALER = { x: 450, y: 90 };
-const NAME_LENGTH = 10;
 const FONT = '"Playfair Display", Georgia, serif';
 const MARKS = '"Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
 const GOLD = 0xd4af37;
@@ -49,10 +48,6 @@ function run(scene, ms, apply, curve = ease.linear) {
     },
   };
   return tween(driver, { k: 1 }, Math.max(1, ms), curve);
-}
-
-function shortName(name) {
-  return name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH - 1)}…` : name;
 }
 
 function text(value, size, fill, family = FONT) {
@@ -181,8 +176,10 @@ class CupsScene {
     const ring = new Graphics().ellipse(0, 6, 44, 18).stroke({ width: 3, color: GOLD_LIGHT });
     ring.visible = String(player.id) === String(this.stage.me());
     const stack = chipStack(player.bet);
-    const caption = text(shortName(this.stage.nameOf(player.id) || player.name || ""), 20, CREAM);
-    caption.position.set(0, 44);
+    const size = readable(this.root, 20);
+    const caption = text(this.stage.nameOf(player.id) || player.name || "", size, CREAM);
+    fitName(caption, SPOT_GAP * 2 - 6);
+    caption.position.set(0, 34 + size / 2);
     spot.addChild(ring, stack, caption);
     Object.assign(spot, { ring, stack, caption, player });
     if (final && player.outcome === "win") {
@@ -209,8 +206,9 @@ class CupsScene {
         made.push(this.spots.addChild(this.spotFor(player, SLOTS[number] + offset, final)));
       });
       if (here.length > shown.length) {
-        const more = text(`+${here.length - shown.length}`, 20, GOLD_LIGHT, MARKS);
-        more.position.set(SLOTS[number], SPOT_Y + 72);
+        const size = readable(this.root, 20);
+        const more = text(`+${here.length - shown.length}`, size, GOLD_LIGHT, MARKS);
+        more.position.set(SLOTS[number], SPOT_Y + 46 + size * 1.3);
         this.spots.addChild(more);
       }
     }
@@ -260,7 +258,13 @@ class CupsScene {
     this.coin.visible = false;
     const swaps = planSwaps(event.cup);
     for (const pair of swaps) {
+      if (this.root.destroyed) {
+        return;
+      }
       await this.swap(pair, SWAPS_TIME / swaps.length);
+    }
+    if (this.root.destroyed) {
+      return;
     }
     const winner = this.cups.find((cup) => cup.slot === event.cup);
     this.coin.position.set(SLOTS[event.cup], RIM_Y - 12);

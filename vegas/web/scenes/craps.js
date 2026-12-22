@@ -4,7 +4,7 @@
 // their end, every other bettor's chips along the near rail, and this round's rolls in a strip on the far rail.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { chipStack, dieSprite, loadArt, moveChips, rollDice, sparkle } from "./art.js";
-import { ease, fit, fitted, tween, wait } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, seatsFor, tween, wait } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -21,6 +21,8 @@ const POINTS = [4, 5, 6, 8, 9, 10];
 const BOX = { width: 96, height: 104, y: 146, gap: 10, x: 500 };
 const PUCK = { size: 60, off: { x: 112, y: 146 } };
 const NOTE_Y = 236;
+// What a come-out 7 and 11 pay, times the table's own multiplier
+const COME_OUT = { 7: 3, 11: 1 };
 // Where the shooter stands, where the dice wait in front of them, the far wall they hit, and where they come to rest
 const SHOOTER = { x: 114, y: 410 };
 const WAITING = { x: 262, y: 372 };
@@ -110,8 +112,9 @@ function pointRow() {
 }
 
 // The rules for the next roll under the boxes: a small heading, then the payouts in the sans-serif so the numbers
-// line up. Before a point it's the come-out's payouts; once there is a point, one more roll must hit it
-function rollNote() {
+// line up. Before a point it's what the come-out pays at this table, bet included; once there is a point, one more roll
+// must hit it
+function rollNote(stage) {
   const note = new Container();
   const heading = makeText("", 18, GOLD_LIGHT);
   heading.style.letterSpacing = 3;
@@ -119,11 +122,18 @@ function rollNote() {
   rules.y = 30;
   note.addChild(heading, rules);
   note.position.set(BOX.x, NOTE_Y);
+  const pays = (total) => {
+    const multiplier = stage.settings()?.multiplier;
+    return multiplier ? `${total} pays ${+(COME_OUT[total] * multiplier).toFixed(2)}x` : `${total} wins`;
+  };
   note.update = (point) => {
     heading.text = point ? `POINT IS ${point}` : "COME-OUT ROLL";
     rules.text = point
       ? `Roll a ${point} to win   ·   anything else loses`
-      : "7 pays 3x   ·   11 pays 1x   ·   2, 3, 12 lose";
+      : `${pays(7)}   ·   ${pays(11)}   ·   2, 3, 12 lose`;
+  };
+  note.resize = (root) => {
+    heading.style.fontSize = readable(root, 18);
   };
   note.update(null);
   return note;
@@ -148,12 +158,10 @@ function makePuck(art) {
 }
 
 // Up to SPOTS bettors along the rail; more than that folds the rest into a "+N" spot at the end
-function spotsFor(players) {
-  if (players.length <= SPOTS) {
-    return players.map((player) => ({ player }));
-  }
-  const shown = players.slice(0, SPOTS - 1).map((player) => ({ player }));
-  return [...shown, { more: players.length - (SPOTS - 1) }];
+function spotsFor(players, me) {
+  const { shown, more } = seatsFor(players, me, SPOTS);
+  const spots = shown.map((player) => ({ player }));
+  return more ? [...spots, { more }] : spots;
 }
 
 function spotStep(count) {
@@ -175,16 +183,6 @@ function shownAmount(player) {
   return player.bet;
 }
 
-// Cuts a name down with an ellipsis until it fits its spot, so neighbors' names never run together
-function shorten(name, room) {
-  const full = name.text;
-  let keep = full.length;
-  while (name.width > room && keep > 1) {
-    keep -= 1;
-    name.text = `${full.slice(0, keep).trimEnd()}…`;
-  }
-}
-
 function drawSpot(spot, { player, more }, mine, nameOf, room) {
   const ring = new Graphics()
     .ellipse(0, 8, 50, 22)
@@ -202,18 +200,19 @@ function drawSpot(spot, { player, more }, mine, nameOf, room) {
   }
   spot.caption = makeText(nameOf(player.id), 26, mine ? GOLD_LIGHT : CREAM);
   spot.caption.position.set(0, NAME_Y - SPOT_Y);
-  shorten(spot.caption, room);
+  fitName(spot.caption, room);
   spot.addChild(spot.caption);
 }
 
 // The shooter's gold marker, above their spot at the left end
-function shooterMark() {
+function shooterMark(size) {
   const mark = new Container();
-  const word = makeText("SHOOTER", 17, INK);
+  const word = makeText("SHOOTER", size, INK);
   word.style.letterSpacing = 2;
   const width = word.width + 26;
+  const height = size + 13;
   const plate = new Graphics()
-    .roundRect(-width / 2, -15, width, 30, 15)
+    .roundRect(-width / 2, -height / 2, width, height, height / 2)
     .fill(GOLD_LIGHT)
     .stroke({ width: 2, color: GOLD });
   mark.addChild(plate, word);
@@ -291,7 +290,7 @@ export async function createScene(stage) {
   diceLayer.eventMode = "static";
   const total = makeText("", 46, CREAM, MARKS);
   const flourishLayer = new Container();
-  const note = rollNote();
+  const note = rollNote(stage);
   root.addChild(buildTable(art), row, note, strip, spotsLayer, shooterLayer, puck, ready, glow);
   root.addChild(diceLayer, total, flourishLayer);
   stage.root.addChild(root);
@@ -392,7 +391,9 @@ export async function createScene(stage) {
     const players = (state.players || []).filter((player) => !player.away || player.bet != null);
     const me = stage.me();
     const shooter = state.shooter;
-    const key = JSON.stringify([players.map((p) => [p.id, p.bet, p.outcome, p.payout]), me, shooter]);
+    // Between the rail and the point boxes there is room for this much and no more
+    const size = readable(root, 17, 8.5);
+    const key = JSON.stringify([players.map((p) => [p.id, p.bet, p.outcome, p.payout]), me, shooter, size]);
     if (key === spotsKey) {
       return;
     }
@@ -408,13 +409,13 @@ export async function createScene(stage) {
       spot.player = thrower;
       drawSpot(spot, { player: thrower }, thrower.id === me, stage.nameOf, 170);
       spot.caption.y = 74;
-      const mark = shooterMark();
+      const mark = shooterMark(size);
       mark.y = -100;
       spot.addChild(mark);
       shooterLayer.addChild(spot);
       spots.push(spot);
     }
-    const list = spotsFor(players.filter((player) => player !== thrower));
+    const list = spotsFor(players.filter((player) => player !== thrower), me);
     list.forEach((entry, index) => {
       const spot = new Container();
       spot.position.set(spotX(index, list.length), SPOT_Y);
@@ -479,6 +480,9 @@ export async function createScene(stage) {
     }
     stage.sound.play("shake");
     await shake();
+    if (diceLayer.destroyed) {
+      return;
+    }
     stage.sound.play("throw");
     const wall = (index) => ({ x: WALL.x - (index ? 4 : 30), y: WALL.y + (index ? 30 : -26) });
     const from = dice.map((die) => ({ x: die.x, y: die.y }));
@@ -511,7 +515,9 @@ export async function createScene(stage) {
     puck.turn(true);
     stage.sound.play("click");
     await tween(puck, { x: box.x, y: BOX.y - BOX.height / 2 + 4 }, PUCK_MS, ease.out);
-    callOut(called);
+    if (!puck.destroyed) {
+      callOut(called);
+    }
   }
 
   return {
@@ -546,6 +552,8 @@ export async function createScene(stage) {
     result() {},
     layout(width, height) {
       fit(root, width, height);
+      note.resize(root);
+      puck.word.style.fontSize = readable(root, 17, 8);
     },
     destroy() {
       stage.app.ticker.remove(breathe);

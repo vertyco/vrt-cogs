@@ -11,6 +11,7 @@ import typing as t
 from dataclasses import dataclass
 
 from redbot.core.i18n import Translator
+from redbot.core.utils.chat_formatting import humanize_number
 
 from .ledger import REFUND
 from .money import Terms
@@ -294,7 +295,8 @@ class Table:
             await conn.send(message)
 
     async def notice(self, conn, text: str) -> None:
-        await conn.send({"t": "notice", "text": text})
+        """Why the table refused what the page sent. It names the game, so only that table's page stops waiting for it"""
+        await conn.send({"t": "notice", "game": self.game, "text": text})
 
     # ---------- Betting ----------
 
@@ -431,7 +433,10 @@ class Table:
                 bet.member.id,
                 {
                     "t": "notice",
-                    "text": _("The round stopped, so your bet of {amount} came back.").format(amount=bet.amount),
+                    "game": self.game,
+                    "text": _("The round stopped, so your bet of {amount} came back.").format(
+                        amount=humanize_number(bet.amount)
+                    ),
                 },
             )
             await self.cog.send_me(self.floor, bet.member)

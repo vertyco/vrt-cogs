@@ -5,7 +5,11 @@ from .games.holdem import blinds
 from .games.slots import CENTS
 from .memberships import perks_for
 from .money import Money, raised_max
-from .store import Store
+from .store import DAY, Store
+
+# The days the earnings view averages over
+WEEK = 7
+MONTH = 30
 
 
 async def casino_info(store: Store, scope: int) -> dict:
@@ -64,6 +68,39 @@ async def player_stats(store: Store, money: Money, scope: int, who) -> dict:
             }
             for key in GAMES
         ],
+    }
+
+
+async def earnings(store: Store, scope: int, now: float) -> dict:
+    """What players made from the casino, below zero when they lost: in the last 24 hours, and a day on average over the
+    last 7 and 30 days, or since the money log began when that is less. days is how many days the longer one covers, and
+    each what one player makes on a day they play. Games come best for players first, and releases of held winnings,
+    which belong to no game, last. total is None when nothing happened in those 30 days"""
+    rows = await store.earnings(scope, now, MONTH)
+    if not rows:
+        return {"days": 0, "each": 0, "total": None, "games": []}
+    logged = max(1.0, (now - await store.logged_since(scope)) / DAY)
+    spans = {"day": 1, "week": min(WEEK, logged), "month": min(MONTH, logged)}
+    lengths = {"day": 1, "week": WEEK, "month": MONTH}
+    sums: dict[str, dict[str, float]] = {}
+    for row in rows:
+        for key in (row["game"], "total"):
+            made = sums.setdefault(key, dict.fromkeys(spans, 0.0))
+            for span, days in lengths.items():
+                if row["ago"] < days:
+                    made[span] += row["made"]
+    total = sums.pop("total")
+    played = await store.days_played(scope, now, MONTH)
+
+    def averages(made: dict[str, float]) -> dict[str, int]:
+        return {span: round(amount / spans[span]) for span, amount in made.items()}
+
+    ranked = sorted(sums, key=lambda key: (not key, -sums[key]["month"]))
+    return {
+        "days": round(spans["month"]),
+        "each": round(total["month"] / played) if played else 0,
+        "total": averages(total),
+        "games": [{"key": key, **averages(sums[key])} for key in ranked],
     }
 
 

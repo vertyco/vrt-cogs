@@ -257,7 +257,7 @@ async def test_a_broke_player_who_tops_up_plays_on(seat):
     await until(lambda: sam.of("offer"))
     await host.money.bank.deposit(sam.ctx.author, 1000)
     await table.buy_in(sam, {"seat": None, "amount": 300, "post": False})
-    assert sam.last("notice")["text"] == "Buy-ins here are 400 to 2000." and table.seat_of(7).real == 0
+    assert sam.last("notice")["text"] == "Buy-ins here are 400 to 2,000." and table.seat_of(7).real == 0
     await table.buy_in(sam, {"seat": None, "amount": 500, "post": False})
     assert sam.last("offer")["kind"] is None
     await until(lambda: table.hand_no == 3 and table.turn is not None)
@@ -333,9 +333,9 @@ async def test_sitting_back_within_30_minutes_needs_what_you_left_with(seat):
     await autoplay(table, sam, [FOLD])
     await until(lambda: 4 in unseated(sam))
     # Nobody called Ann's raise, so she left with Sam's big blind: 1,020
-    assert await balance(host, ann) == 1020 and ann.last("notice")["text"] == "You cashed out 1020."
+    assert await balance(host, ann) == 1020 and ann.last("notice")["text"] == "You cashed out 1,020."
     await table.buy_in(ann, {"seat": 5, "amount": 1000, "post": False})
-    assert ann.last("notice")["text"] == "Buy-ins here are 1020 to 2000." and table.seat_of(8) is None
+    assert ann.last("notice")["text"] == "Buy-ins here are 1,020 to 2,000." and table.seat_of(8) is None
     assert await balance(host, ann) == 1020
     host.money.clock.now += 1800
     await table.buy_in(ann, {"seat": 5, "amount": 400, "post": False})
@@ -365,7 +365,7 @@ async def test_top_up_only_between_hands_and_never_past_the_max(seat):
     await table.top_up(sam, {"amount": True})
     assert sam.last("notice")["text"] == "Pick an amount to top up."
     await table.top_up(sam, {"amount": 1021})
-    assert sam.last("notice")["text"] == "Buy-ins here are 1 to 1020." and table.seat_of(7).real == 980
+    assert sam.last("notice")["text"] == "Buy-ins here are 1 to 1,020." and table.seat_of(7).real == 980
     await table.top_up(sam, {"amount": 1020})
     assert table.seat_of(7).real == 2000 and await balance(host, sam) == 980
     assert await stacked(host, floor, 7) == 2000 and sam.last("me")["balance"] == 980
@@ -543,7 +543,7 @@ async def test_closing_the_table_mid_hand_returns_hand_start_stacks_and_takes_no
     # The hand never finished: no winner, no cut, and both stacks went home as they were when it started
     assert "win" not in [e["kind"] for e in hands_of(sam)[1]]
     assert (await balance(host, sam), await balance(host, ann)) == (1000, 1000)
-    assert sam.last("notice")["text"] == ann.last("notice")["text"] == "You cashed out 1000."
+    assert sam.last("notice")["text"] == ann.last("notice")["text"] == "You cashed out 1,000."
     assert await host.store.stacks() == [] and not table.humans() and table.task is None
     # Closing again pays nobody twice
     await table.close()

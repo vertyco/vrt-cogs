@@ -3,7 +3,7 @@
 // players have acted. The seat whose turn it is glows; results grow the winners' chips and dim the losers.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { CARD, cardSprite, chipStack, dealCard, flipCard, loadArt, sparkle } from "./art.js";
-import { ease, fit, fitted, tween } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, tween } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -35,6 +35,7 @@ const SHOE = { x: 95, y: 46, width: 170 };
 const MOUTH = { x: 168, y: 50 };
 const CHIP_SCALE = 0.92;
 const NAME_BELOW = 70;
+const NAME_ROOM = 146;
 const DEAL_MS = 290;
 const TURN_MS = 90;
 const REVEAL_MS = 450;
@@ -53,10 +54,13 @@ function words(text, size, fill, family = MARKS) {
   return piece;
 }
 
-// Words on a dark rounded pill, so they read on felt and on top of cards
-function pill(text, size, fill, stroke, family = MARKS) {
+// Words on a dark rounded pill, so they read on felt and on top of cards. A name is cut to the room it gets
+function pill(text, size, fill, stroke, family = MARKS, room = Infinity) {
   const piece = new Container();
   const label = words(text, size, fill, family);
+  if (room < Infinity) {
+    fitName(label, room);
+  }
   const height = size + 14;
   const back = new Graphics()
     .roundRect(-label.width / 2 - 12, -height / 2, label.width + 24, height, height / 2)
@@ -64,11 +68,6 @@ function pill(text, size, fill, stroke, family = MARKS) {
     .stroke({ width: 2, color: stroke });
   piece.addChild(back, label);
   return piece;
-}
-
-function shortName(name) {
-  const text = String(name || "");
-  return text.length > 12 ? `${text.slice(0, 11)}…` : text;
 }
 
 function cardValue(card) {
@@ -211,8 +210,8 @@ function chips(group, seat, amount, doubled) {
   return stacks;
 }
 
-function nameTag(seat, name, isMe) {
-  const tag = pill(shortName(name), 20, isMe ? GOLD_LIGHT : CREAM, isMe ? GOLD_LIGHT : GOLD);
+function nameTag(seat, name, isMe, size) {
+  const tag = pill(name, size, isMe ? GOLD_LIGHT : CREAM, isMe ? GOLD_LIGHT : GOLD, MARKS, NAME_ROOM);
   tag.position.set(seat.x, seat.y + NAME_BELOW);
   return tag;
 }
@@ -233,7 +232,7 @@ function tapArea(seat, onTap) {
 }
 
 function takenSeat(group, index, ctx) {
-  const { state, me, nameOf } = ctx;
+  const { state, me, nameOf, size } = ctx;
   const taker = state.seats[index];
   const seat = SEATS[index];
   const row = (state.players || []).find((player) => player.id === taker.id);
@@ -250,7 +249,7 @@ function takenSeat(group, index, ctx) {
     const won = row.outcome === "win" && row.payout;
     view.stacks = chips(group, seat, won ? row.payout : row.bet, hand && hand.doubled);
   }
-  group.addChild(nameTag(seat, nameOf(taker.id) || taker.name, isMe));
+  group.addChild(nameTag(seat, nameOf(taker.id) || taker.name, isMe, size));
   view.hand = seatHand(group, index);
   if (hand) {
     fillHand(view.hand, hand.cards, hand.doubled, hand.status);
@@ -323,7 +322,7 @@ export async function createScene(stage) {
   const left = words("", 17, CREAM, FONT);
   left.anchor.set(0, 0.5);
   left.position.set(SHOE.x - SHOE.width / 2 + 4, SHOE.y + 48);
-  const parts = { seats: new Container(), dealer: new Container(), effects: new Container(), left };
+  const parts = { root, seats: new Container(), dealer: new Container(), effects: new Container(), left };
   root.addChild(back, parts.seats, box, left, parts.dealer, parts.effects);
   stage.root.addChild(root);
   return sceneApi(stage, root, parts);
@@ -335,7 +334,7 @@ function drawSeats(stage, parts, state) {
   const seats = state.seats || [];
   const seated = seats.some((taker) => taker && taker.id === me);
   const between = !PHASES_IN_PLAY.has(state.phase);
-  const ctx = { state, me, nameOf: stage.nameOf };
+  const ctx = { state, me, nameOf: stage.nameOf, size: readable(parts.root, 20) };
   const views = [];
   SEATS.forEach((seat, index) => {
     const group = new Container();
@@ -424,6 +423,7 @@ function sceneApi(stage, root, parts) {
     result() {},
     layout(width, height) {
       fit(root, width, height);
+      parts.left.style.fontSize = readable(root, 17);
     },
     destroy() {},
   };

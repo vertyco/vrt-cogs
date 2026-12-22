@@ -1,6 +1,7 @@
-// The settings panel for casino admins: the casino, its games, memberships, players, and the danger zone.
+// The settings panel for casino admins: the casino, what players make from it, its games, memberships, players, and the
+// danger zone.
 // The bot checks every change again and says what's wrong, so this page only helps fill the forms in.
-import { TIER_COLORS, avatar, button, duration, make, money } from "./format.js";
+import { GAMES, TIER_COLORS, avatar, button, duration, make, money } from "./format.js";
 
 const ZERO_MULTIPLIER = "Wait a minute... zero?! Really... I'm a bot and that's more heartless than me! Who hurt you, human?";
 const RESETS = [
@@ -55,6 +56,7 @@ export function settingsTabs(settings, tools) {
   const view = { settings, tools, tab: "Casino" };
   const tabs = {
     Casino: casinoTab,
+    Earnings: earningsTab,
     Games: gamesTab,
     Memberships: tiersTab,
     Players: playersTab,
@@ -124,6 +126,66 @@ function casinoTab(body, view) {
   body.lastChild.append(store);
 }
 
+// ---------- Earnings ----------
+
+// "+1,234" when players made it, "-1,234" when they lost it
+function signed(amount) {
+  return `${amount > 0 ? "+" : ""}${money(amount)}`;
+}
+
+function earningsWords({ days, total, each }, currency) {
+  const a = total.month;
+  const headline = a ? `Players ${a > 0 ? "make" : "lose"} ${money(Math.abs(a))} ${currency} a day` : "Players break even";
+  const span = days >= 30 ? "the last 30 days" : days > 1 ? `the ${days} days logged so far` : "the one day logged so far";
+  const one = each ? `${each > 0 ? "makes" : "loses"} ${money(Math.abs(each))}` : "breaks even";
+  return [
+    headline,
+    `That is the average for all players together over ${span}. The average player ${one} on a day they play.`,
+  ];
+}
+
+// What players make from the casino a day, added up from the money log
+async function earningsTab(body, view) {
+  const loading = make("p", "dim", "Adding up the money log...");
+  body.append(loading);
+  let found;
+  try {
+    found = await view.tools.ask("earnings");
+  } catch (e) {
+    loading.className = "error";
+    loading.textContent = e.message;
+    return;
+  }
+  // Another tab, or another panel, opened before the answer came
+  if (!loading.isConnected) {
+    return;
+  }
+  if (!found.total) {
+    loading.textContent =
+      "Nobody has bet in the last 30 days. Once they do, this shows what players make from the casino a day.";
+    return;
+  }
+  const line = (name, made) => [name, signed(made.day), signed(made.week), signed(made.month)];
+  const rows = [
+    line("All games", found.total),
+    ...found.games.map((game) => line(GAMES[game.key] || "Held wins released", game)),
+  ];
+  const table = view.tools.grid(["Game", "Last 24 hours", "7-day average", "30-day average"], rows, [1, 2, 3]);
+  table.classList.add("earnings");
+  const [headline, about] = earningsWords(found, view.tools.currency());
+  body.replaceChildren(
+    make("p", "earned", headline),
+    make("p", "", about),
+    table,
+    make(
+      "p",
+      "dim",
+      "Each number is a day's worth: plus is what players made, minus is what they lost. Hold'em's players win each " +
+        "other's chips, so its line is the casino's cut. Winnings on hold count once an admin releases them.",
+    ),
+  );
+}
+
 // ---------- Games ----------
 
 function cutBox(value) {
@@ -176,8 +238,11 @@ function gameRow(view, key, game) {
 
 function gamesTab(body, view) {
   const rows = Object.entries(view.settings.games).map(([key, game]) => gameRow(view, key, game));
+  const table = view.tools.grid(["Game", "Open", "Access", "Cooldown", "Min", "Max", "Payout", ""], rows);
+  // Too many boxes for a narrow panel, where each game becomes a card instead of a row (style.css)
+  table.classList.add("game-forms");
   body.append(
-    view.tools.grid(["Game", "Open", "Access", "Cooldown", "Min", "Max", "Payout", ""], rows),
+    table,
     make("p", "dim", "Cooldowns take seconds or HH:MM:SS. The payout multiplier is what a win pays back, bet included."),
     make(
       "p",
@@ -241,7 +306,7 @@ function tierForm(body, view, tier) {
     field("Cooldown reduction (seconds)", parts.reduction),
     field("Bonus payout multiplier", parts.bonus),
     field("Max bet multiplier", parts.bet_boost),
-    field("Needs credits", parts.req_credits),
+    field(`Needs ${view.tools.currency()}`, parts.req_credits),
     field(global ? "Needs days on Discord" : "Needs days in the server", parts.req_days),
   );
   if (!global) {
@@ -300,18 +365,34 @@ async function deleteTier(view, tier) {
 function playersTab(body, view) {
   const query = input("search", "", { placeholder: "Search by name" });
   const found = make("ol", "found");
-  const card = make("div");
+  const card = make("div", "player-card");
+  // The card opens under the results, which can fill a phone's panel, so a pick brings it into view
+  const pick = async (player) => {
+    if (await playerCard(card, view, player.id)) {
+      card.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  };
   const search = async () => {
-    const result = await save(view, "find_players", { query: query.value });
+    let result;
+    try {
+      result = await view.tools.ask("find_players", { query: query.value });
+    } catch (e) {
+      view.tools.toast(e.message);
+      return;
+    }
+    card.replaceChildren();
     found.replaceChildren(
-      ...(result ? result.players : []).map((player) => {
+      ...result.players.map((player) => {
         const item = make("li");
-        const pick = button("", "", () => playerCard(card, view, player.id));
-        pick.append(avatar(player.avatar), make("span", "", `${player.name} (${player.username})`));
-        item.append(pick);
+        const row = button("", "", () => pick(player));
+        row.append(avatar(player.avatar), make("span", "", `${player.name} (${player.username})`));
+        item.append(row);
         return item;
       }),
     );
+    if (!result.players.length && query.value.trim()) {
+      found.append(make("li", "dim", "No players found by that name."));
+    }
   };
   query.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -323,16 +404,14 @@ function playersTab(body, view) {
   body.append(row, found, card);
 }
 
+// Fills the card with a player's stats and what an admin can change about them. False when the bot refused
 async function playerCard(card, view, userId) {
   let stats;
   try {
     stats = await view.tools.ask("player_card", { user_id: userId });
   } catch (e) {
     view.tools.toast(e.message);
-    return;
-  }
-  if (!stats) {
-    return;
+    return false;
   }
   const update = async (op, extra = {}, question = "") => {
     if (question && !(await view.tools.confirmBox(question))) {
@@ -368,7 +447,8 @@ async function playerCard(card, view, userId) {
   if (view.settings.tiers.length) {
     card.append(membership);
   }
-  card.append(make("h3", "", "Credits and resets"), resets);
+  card.append(make("h3", "", "Held winnings and resets"), resets);
+  return true;
 }
 
 // ---------- Danger zone ----------

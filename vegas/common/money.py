@@ -10,10 +10,24 @@ from dataclasses import dataclass
 from redbot.core import bank
 from redbot.core.errors import BalanceTooHigh
 from redbot.core.i18n import Translator
+from redbot.core.utils.chat_formatting import humanize_number
 
 from ..db.tables import Ledger, Player
 from .catalog import GAME_NAMES, HOLDEM, NO_BET_RANGE, NO_MULTIPLIER
-from .ledger import BANK_FULL, BET, BUY_IN, CASH_OUT, EXTRA, HELD, PAYOUT_LIMIT, RELEASED, RETURNED, WAR_BET, WIN
+from .ledger import (
+    BANK_FULL,
+    BET,
+    BUY_IN,
+    CASH_OUT,
+    EXTRA,
+    HELD,
+    PAYOUT_LIMIT,
+    RELEASED,
+    RETURNED,
+    WAR_BET,
+    WIN,
+    WIPED,
+)
 from .memberships import perks_for
 from .store import Store
 
@@ -114,14 +128,14 @@ def raised_max(min_bet: int | None, max_bet: int | None, boost: float) -> int | 
     return round(max_bet * boost)
 
 
-def range_problem(key: str, min_bet: int | None, max_bet: int | None, amount: int) -> str | None:
+def range_problem(key: str, min_bet: int | None, max_bet: int | None, amount: int, currency: str) -> str | None:
     if key in NO_BET_RANGE:
-        return _("You need some credits to go all in.") if amount <= 0 else None
+        return _("You need some {currency} to go all in.").format(currency=currency) if amount <= 0 else None
     if min_bet is None or max_bet is None or min_bet <= amount <= max_bet:
         return None
     if min_bet == max_bet:
-        return _("Bets here are exactly {amount}.").format(amount=min_bet)
-    return _("Bets here are {low} to {high}.").format(low=min_bet, high=max_bet)
+        return _("Bets here are exactly {amount}.").format(amount=humanize_number(min_bet))
+    return _("Bets here are {low} to {high}.").format(low=humanize_number(min_bet), high=humanize_number(max_bet))
 
 
 class Money:
@@ -172,10 +186,11 @@ class Money:
         if choice_problem:
             return choice_problem
         top = raised_max(game.min_bet, game.max_bet, perks.bet_boost)
-        if out_of_range := range_problem(key, game.min_bet, top, amount):
+        currency = await self.bank.currency(getattr(member, "guild", None))
+        if out_of_range := range_problem(key, game.min_bet, top, amount, currency):
             return out_of_range
         if not await self.bank.can_spend(member, amount):
-            return _("You don't have enough credits for that bet.")
+            return _("You don't have enough {currency} for that bet.").format(currency=currency)
         wait = await self.ready_in(scope, member.id, key)
         if wait > 0:
             return _("{game} is ready again in {time}.").format(game=name, time=fmt_seconds(wait))
@@ -256,9 +271,12 @@ class Money:
             if problem := await self.access_problem(scope, member, key):
                 return problem
             if not low <= amount <= high:
-                return _("Buy-ins here are {low} to {high}.").format(low=low, high=high)
+                return _("Buy-ins here are {low} to {high}.").format(
+                    low=humanize_number(low), high=humanize_number(high)
+                )
             if not await self.bank.can_spend(member, amount):
-                return _("You don't have enough credits for that buy-in.")
+                currency = await self.bank.currency(getattr(member, "guild", None))
+                return _("You don't have enough {currency} for that buy-in.").format(currency=currency)
             before = await self.bank.balance(member)
             await self.bank.withdraw(member, amount)
             await self.record(scope, member, key, action, amount, before, await self.bank.balance(member))
@@ -344,13 +362,23 @@ class Money:
                 balance = after
         return Payout(total=total, bonus=bonus, held=held, returned=returned, balance=balance)
 
+    async def reset(self, scope: int, member, what: str, admin: str) -> None:
+        """Resets a player's cooldowns, stats, or everything. Everything deletes their row, held winnings included, so
+        the money log says where those went and which admin did it"""
+        async with self.lock(scope, member.id):
+            pending = (await self.store.player(scope, member.id)).pending if what == "all" else 0
+            await self.store.reset_player(scope, member.id, what)
+            if pending > 0:
+                await self.record(scope, member, "", WIPED, pending, None, None, f"reset by {admin}")
+
     async def release(self, scope: int, member) -> tuple[int, str | None]:
         """Pays out a player's pending credits. Returns the amount, or a problem and leaves them pending"""
         async with self.lock(scope, member.id):
             player = await self.store.player(scope, member.id)
             amount = player.pending
             if amount <= 0:
-                return 0, _("They don't have any credits pending.")
+                currency = await self.bank.currency(getattr(member, "guild", None))
+                return 0, _("They don't have any {currency} pending.").format(currency=currency)
             if not await self.bank.can_receive(member, amount):
                 return amount, _("That would put them over the bank's maximum balance, so it stays pending.")
             before = await self.bank.balance(member)

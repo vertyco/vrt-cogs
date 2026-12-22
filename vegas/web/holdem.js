@@ -309,8 +309,7 @@ export class HoldemDock {
   ask(message) {
     const move = this.advanceMove(message.moves);
     this.advance = null;
-    if (move) {
-      this.send(move, message);
+    if (move && this.send(move, message)) {
       return;
     }
     // The bar comes up over an open offer's strip, which hides and then waits for the bot to send that offer again with
@@ -701,13 +700,16 @@ export class HoldemDock {
     this.send(move, this.asked);
   }
 
-  // The move goes to the bot, and the bar gives way to it in words straight away, before the bot answers
+  // The move goes to the bot, and the bar gives way to it in words straight away, before the bot answers. False when it
+  // couldn't go, which leaves the bar up
   send(move, asked) {
     const message = { t: "move", move };
     if (move === "raise") {
       message.amount = this.raiseTo;
     }
-    this.page.send(message);
+    if (!this.page.send(message)) {
+      return false;
+    }
     let words = ["Fold"];
     if (move === "raise") {
       words = raiseWords(asked, this.raiseTo);
@@ -718,6 +720,7 @@ export class HoldemDock {
     this.asked = null;
     this.draw();
     this.view.renderStatus();
+    return true;
   }
 
   pickSize(size) {
@@ -750,10 +753,14 @@ export class HoldemDock {
 
   stand() {
     this.page.sound.play("click");
-    this.standing = true;
-    this.page.send({ t: "stand" });
+    this.standing = this.page.send({ t: "stand" });
     this.draw();
     this.view.renderStatus();
+  }
+
+  // The connection came back, and what was sent on the old one may be lost: the player can press Stand up again
+  notice() {
+    this.standing = false;
   }
 
   // ---------- Drawing ----------

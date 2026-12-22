@@ -59,7 +59,12 @@ async function start() {
   page.lobby.render(null, null);
   bindTopBar();
   panels.setup({
-    api: (name, data) => page.hub.api(name, data),
+    api: async (name, data) => {
+      if (!page.hub) {
+        throw new Error("Still connecting. Try again in a moment.");
+      }
+      return page.hub.api(name, data);
+    },
     hub: () => page.hub,
     currency: () => page.currency,
     toast,
@@ -68,7 +73,7 @@ async function start() {
   try {
     page.hub = await connect();
   } catch (e) {
-    toast(e.message);
+    closeFor(e.message);
     return;
   }
   document.querySelector(".tools").prepend(page.hub.peopleButton());
@@ -86,8 +91,7 @@ async function goLive() {
   try {
     page.conn = await page.hub.socket();
   } catch (e) {
-    toast(CLOSED_BECAUSE[e.status] || e.message);
-    leaveCasino();
+    leaveCasino(CLOSED_BECAUSE[e.status] || e.message);
     return;
   }
   page.conn.on(receive);
@@ -99,8 +103,7 @@ async function goLive() {
   });
   page.conn.onClose((code) => {
     $("banner").hidden = true;
-    toast(CLOSED_BECAUSE[code] || CLOSED_OTHERWISE, true);
-    leaveCasino();
+    leaveCasino(CLOSED_BECAUSE[code] || CLOSED_OTHERWISE);
   });
 }
 
@@ -204,6 +207,7 @@ function receive(data) {
       page.casino = data.casino;
       setJackpot(data.casino.games.slots?.jackpot);
       refresh();
+      page.table?.redraw();
       break;
     case "jackpot":
       jackpotNews(data);
@@ -213,7 +217,11 @@ function receive(data) {
       break;
     case "notice":
       toast(data.text);
-      page.table?.notice();
+      // A refusal names its table, which then stops waiting. News from another table (a cash-out at Hold'em after
+      // walking away) leaves a spin here alone
+      if (page.table && data.game === page.game) {
+        page.table.notice();
+      }
       break;
     default:
       if (TABLE_MESSAGES.includes(data.t) && page.table && data.game === page.game) {
@@ -284,18 +292,22 @@ function readyIn(game) {
   return at ? Math.max(0, (at - performance.now()) / 1000) : 0;
 }
 
-// False when the message couldn't go, as while the connection comes back
+// False when the message couldn't go, as while the connection comes back. Once it is gone for good, every press says why
 function send(message) {
   if (page.conn?.send(message)) {
     return true;
   }
-  toast("Not connected right now.");
+  toast(page.closed || "Not connected right now.", Boolean(page.closed));
   return false;
 }
 
 // ---------- Moving around ----------
 
 function enter(game) {
+  if (page.closed) {
+    toast(page.closed, true);
+    return;
+  }
   if (!page.conn) {
     toast(page.hub && page.hub.offline ? "Open the casino from Discord to play." : "Still connecting...");
     return;
@@ -314,6 +326,7 @@ function enter(game) {
     me: () => page.me,
     readyIn,
     showPlayer: (id) => panels.showStats(id),
+    currency: () => page.currency,
     toast,
     changed: report,
     jackpot: () => page.jackpot,
@@ -423,9 +436,15 @@ function report() {
   }
 }
 
+// Nothing more will come from the bot, so why stays up
+function closeFor(why) {
+  page.closed = why || CLOSED_OTHERWISE;
+  toast(page.closed, true);
+}
+
 // The live connection is gone for good, so a friend's Join has nothing to interrupt
-function leaveCasino() {
-  page.closed = true;
+function leaveCasino(why) {
+  closeFor(why);
   tell("Not connected", null, false);
 }
 
@@ -444,6 +463,13 @@ function toast(text, stay = false) {
   const node = $("toast");
   node.textContent = text;
   node.hidden = false;
+  // Shown again each time, since what opened last is on top. A browser without popovers shows it on the page
+  if (node.showPopover) {
+    if (node.matches(":popover-open")) {
+      node.hidePopover();
+    }
+    node.showPopover();
+  }
   clearTimeout(page.toastTimer);
   if (!stay) {
     page.toastTimer = setTimeout(() => {

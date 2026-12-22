@@ -55,7 +55,7 @@ const RULES = {
     "cards (the showdown) and the best hand wins. The chart below shows what beats what.\n" +
     `The casino keeps ${+game.cut}% of each pot that reaches the flop, at most 3 big blinds. A hand that ends ` +
     "before the flop costs nothing. The first player to sit practices free against CPUs with play chips. Once " +
-    "someone buys in, hands are for real: your buy-in comes out of your credits and goes back when you stand up.",
+    "someone buys in, hands are for real: your buy-in comes out of your balance and goes back when you stand up.",
   // One paragraph per line. The pay table chart follows
   slots: () =>
     "Pick a bet and pull the lever down. Only the middle row counts.\n" +
@@ -205,7 +205,8 @@ export function grid(headers, rows, numeric = []) {
   for (const row of rows) {
     const line = make("tr");
     row.forEach((cell, i) => {
-      const td = make("td", numeric.includes(i) ? "num" : "");
+      const td = make("td", numeric.includes(i) ? "num" : cell === "-" ? "blank" : "");
+      td.dataset.label = headers[i];
       if (cell instanceof Node) {
         td.append(cell);
       } else {
@@ -345,7 +346,7 @@ export function statsView(stats) {
     game.name,
     money(game.played),
     money(game.won),
-    game.ready_in > 0 ? duration(game.ready_in) : "Ready to play!",
+    game.ready_in > 0 ? duration(game.ready_in) : "Now",
   ]);
   view.append(
     who,
@@ -409,6 +410,7 @@ export async function showSettings() {
   if (settings) {
     // Settings forms stay on screen when the bot refuses a change, so their requests throw instead of replacing them
     const api = (name, data) => context.api(name, data);
-    settingsTabs(settings, { ask: api, confirmBox, facts, grid, statsView, tierCard, toast: context.toast });
+    const { currency, toast } = context;
+    settingsTabs(settings, { ask: api, confirmBox, currency, grid, statsView, tierCard, toast });
   }
 }

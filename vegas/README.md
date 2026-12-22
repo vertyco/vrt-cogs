@@ -27,6 +27,12 @@ Global mode needs Red's bank to be global, and only the bot owner can switch it.
 
 `[p]vegas` posts a Play button, and `/vegas` opens the casino directly. Players pick a game card to sit at its table. Admins change game settings and membership tiers in the Activity's settings, or with `[p]vegasset`. `[p]vegas version` shows the version and the credit.
 
+## What players make a day
+
+The casino's settings have an **Earnings** tab for admins (the bot owner in global mode). Its headline is how many credits all players together make or lose from the casino a day, on average over the last 30 days, and under it what the average player makes on a day they play. A table then lists every game played in those 30 days, best for the players first, with the last 24 hours, the 7-day average and the 30-day average. Plus means players took more out than they put in, so that game adds currency to the economy; minus means it drains some.
+
+The numbers come from the money log below, counted as credits that really reached or left players' banks. Hold'em counts what each hand won or lost at the table, which adds up to the casino's cut. Winnings on hold, over the payout limit or more than a full bank could take, count on the day an admin releases them, on a line of their own. A casino that has been logging for less than 30 days averages over the days it has.
+
 ## Fair play
 
 The bot decides every card, roll, flip and wheel spin with a secure random source, and checks and pays every bet. At Slots it draws every reel's stop, and the lever's pull only changes how the reels spin, never where they stop. The page only animates what the bot decided, so a changed page can't change an outcome or a payout. At the Hold'em table each player's cards are sent only to them until the showdown, so no page, a watcher's included, ever holds another player's secret cards.
@@ -47,7 +53,7 @@ For scripts and agents, the log is the `ledger` table in `<Red data folder>/cogs
 | `guild_id` | The server it happened in, 0 when unknown |
 | `user_id` | The player's Discord id |
 | `game` | `allin`, `blackjack`, `coin`, `craps`, `cups`, `dice`, `double`, `hilo`, `holdem`, `slots`, `war`; empty for a release |
-| `action` | `bet`, `extra bet`, `win`, `returned`, `held`, `released`, `buy-in`, `top-up`, `cash-out`, `hand`, `wiped` (held winnings deleted by `[p]vegas resetuser`) |
+| `action` | `bet`, `extra bet`, `win`, `returned`, `held`, `released`, `buy-in`, `top-up`, `cash-out`, `hand`, `wiped` (held winnings deleted by an admin resetting everything about the player) |
 | `amount` | Credits moved; for a `hand`, the change in chips (negative is a loss) |
 | `bank_before`, `bank_after` | Bank balance around the move; empty for a `hand` or `wiped` |
 | `stack_before`, `stack_after` | Hold'em chips around a `hand`; empty otherwise |

@@ -4,6 +4,7 @@
 import { Application, Container } from "./vendor/pixi.min.mjs";
 import { avatar, button, duration, make, money } from "./format.js";
 import { HoldemDock } from "./holdem.js";
+import { shortName } from "./lobby.js";
 import { Tray } from "./tray.js";
 
 // How long each kind of event animates, in seconds. The same numbers as PACE in vegas/common/table.py
@@ -115,7 +116,8 @@ export function resultView(result, game) {
 }
 
 export class TableView {
-  // page: send(message), sound, casino(), me(), readyIn(game), showPlayer(id), toast(text), changed(), jackpot()
+  // page: send(message), sound, casino(), me(), readyIn(game), showPlayer(id), currency(), toast(text), changed(),
+  // jackpot()
   // changed() is called whenever the bot sends the table's state, for the page to report what the player is doing.
   // jackpot() is the Slots pot in whole credits as the bot last said
   constructor(game, page) {
@@ -130,7 +132,12 @@ export class TableView {
     this.queue = [];
     this.running = false;
     this.closed = false;
+    // Whether the scene shows the bot's last table message as it was sent, with no event played since
+    this.still = false;
     this.resultTimer = null;
+    // What the list of players and the move buttons were last drawn from
+    this.playersSay = null;
+    this.movesSay = null;
     // The winner's own jackpot note, held while their result card is up
     this.heldNote = null;
     this.tray = new Tray(game, {
@@ -138,6 +145,7 @@ export class TableView {
       onGo: () => this.page.send({ t: "go" }),
       onPreview: (value) => this.scene?.preview?.(value),
       sound: page.sound,
+      currency: page.currency,
     });
     // Hold'em's own part of the dock: its action bar, buy-ins and seat buttons take the tray's place
     this.dock = game === "holdem" ? new HoldemDock(this) : null;
@@ -187,6 +195,10 @@ export class TableView {
       this.scene.preview?.(this.tray.preview());
       this.scene.jackpot?.(this.page.jackpot?.() ?? null);
     } catch (e) {
+      // Walking away while the art loads takes the graphics from under it
+      if (this.closed) {
+        return;
+      }
       console.error("Vegas: couldn't start the table's graphics", e);
       this.page.toast("This device couldn't draw the table, but you can still play.");
     }
@@ -227,6 +239,16 @@ export class TableView {
       this.renderPlayers();
       this.renderStatus();
     }
+    this.redraw();
+  }
+
+  // Draws a table that is standing still again, for what a scene works out as it draws: names sized to the screen, and
+  // what the game pays. Once an event has moved something, the bot's next table message draws it all anyway. Hold'em
+  // sizes everything in its own layout
+  redraw() {
+    if (this.scene && this.still && !this.running && !this.dock) {
+      this.scene.show(this.state);
+    }
   }
 
   // ---------- Messages ----------
@@ -236,6 +258,10 @@ export class TableView {
     if (message.t === "offer") {
       this.dock?.offer(message);
       return;
+    }
+    // Time left counts from here, however long the message then waits behind the animations
+    if (typeof message.left === "number") {
+      message.deadline = performance.now() + message.left * 1000;
     }
     this.queue.push(message);
     this.drain();
@@ -264,14 +290,16 @@ export class TableView {
   async handle(message) {
     if (message.t === "table") {
       this.state = message;
-      this.deadline = message.left === null ? null : performance.now() + message.left * 1000;
+      this.deadline = message.deadline ?? null;
       if (!this.waitingOnMe()) {
         this.moves = null;
       }
       this.scene?.show(message);
+      this.still = true;
       this.update();
       this.page.changed?.();
     } else if (message.t === "event") {
+      this.still = false;
       await this.animate(message);
     } else if (message.t === "result") {
       this.showResult(message);
@@ -313,6 +341,7 @@ export class TableView {
   // A refused bet or move (the bot says why in a notice), or a reconnect that lost a pull: nothing is coming for it
   notice() {
     this.pulling = false;
+    this.dock?.notice();
     this.scene?.notice?.();
     this.update();
   }
@@ -408,10 +437,10 @@ export class TableView {
   }
 
   sendMove(name) {
-    if (!this.moves || !this.moves.includes(name)) {
+    // A move that couldn't go leaves its buttons up to be pressed again
+    if (!this.moves || !this.moves.includes(name) || !this.page.send({ t: "move", move: name })) {
       return;
     }
-    this.page.send({ t: "move", move: name });
     this.page.sound.play("click");
     this.moves = null;
     this.renderMoves();
@@ -477,10 +506,10 @@ export class TableView {
       return "Wait for the next round.";
     }
     if (this.game === "allin" && me.balance <= 0) {
-      return "You need some credits to go all in.";
+      return `You need some ${this.page.currency()} to go all in.`;
     }
     if (this.game !== "allin" && me.balance < (game.min ?? 0)) {
-      return "You don't have enough credits for the minimum bet.";
+      return `You don't have enough ${this.page.currency()} for the minimum bet.`;
     }
     const left = this.page.readyIn(this.game);
     if (left > 0) {
@@ -531,7 +560,7 @@ export class TableView {
       return "Place your bets.";
     }
     if (state.phase === "betting") {
-      return this.myRow()?.bet != null ? "Waiting for bets. Press Go to start now." : "Betting is open.";
+      return this.myRow()?.bet != null ? "Waiting for bets, or press Go." : "Betting is open.";
     }
     if (state.phase === "results") {
       return "Results";
@@ -540,14 +569,15 @@ export class TableView {
     if (waiting.includes(this.myId())) {
       return this.game === "craps" ? "You have the dice. Roll!" : "Your move.";
     }
+    // One line, so names are cut as the lobby cuts them, and several people are counted
     if (this.game === "craps" && state.shooter) {
-      return `${this.nameOf(state.shooter)} has the dice.`;
+      return `${shortName(this.nameOf(state.shooter))} has the dice.`;
     }
     if (state.turn) {
-      return `${this.nameOf(state.turn)}'s turn.`;
+      return `${shortName(this.nameOf(state.turn))}'s turn.`;
     }
     if (waiting.length) {
-      return `Waiting on ${waiting.map((id) => this.nameOf(id)).join(", ")}.`;
+      return `Waiting on ${waiting.length > 1 ? `${waiting.length} players` : shortName(this.nameOf(waiting[0]))}.`;
     }
     return "Good luck!";
   }
@@ -577,9 +607,19 @@ export class TableView {
   }
 
   renderPlayers() {
-    const rows = (this.state?.players || []).map((player) => {
+    // A row rebuilt between a press and its release loses the press, so a list that says the same is left alone.
+    // Hold'em's dock looks after its own
+    const says = JSON.stringify([this.state?.players, this.myId()]);
+    if (!this.dock && says === this.playersSay) {
+      return;
+    }
+    this.playersSay = says;
+    const me = this.myId();
+    // The player's own row first
+    const players = [...(this.state?.players || [])].sort((a, b) => (b.id === me) - (a.id === me));
+    const rows = players.map((player) => {
       const item = make("li");
-      item.classList.toggle("me", player.id === this.myId());
+      item.classList.toggle("me", player.id === me);
       item.classList.toggle("away", player.away);
       const row = button("", "");
       row.append(avatar(player.avatar), make("span", "name", player.name));
@@ -605,10 +645,15 @@ export class TableView {
   }
 
   renderMoves() {
-    const moves = this.waitingOnMe() ? this.moves : null;
-    $("moves").hidden = !moves || !moves.length;
+    const moves = (this.waitingOnMe() && this.moves) || [];
+    $("moves").hidden = !moves.length;
+    // Left alone while they stay the same, for the press that spans an update
+    if (moves.join() === this.movesSay) {
+      return;
+    }
+    this.movesSay = moves.join();
     $("moves").replaceChildren(
-      ...(moves || []).map((name, index) => {
+      ...moves.map((name, index) => {
         const node = button(MOVE_LABELS[name] || name, index === 0 ? "button primary" : "button", () => this.sendMove(name));
         node.dataset.move = name;
         return node;

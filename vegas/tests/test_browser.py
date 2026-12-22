@@ -166,7 +166,7 @@ def test_only_admins_get_the_settings_and_their_changes_reach_the_tables(driver,
     live.user_id = fakes.MANAGER_ID
     open_casino(driver, live)
     driver.find_element(By.ID, "open-settings").click()
-    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 5")
+    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 6")
     driver.find_element(By.XPATH, "//nav[@id='panel-tabs']/button[text()='Games']").click()
     row = driver.find_element(By.XPATH, "//table[contains(@class,'grid')]//tr[td[text()='Coin']]")
     maximum = row.find_elements(By.CSS_SELECTOR, "input[type=number]")[2]
@@ -401,7 +401,7 @@ def test_the_membership_form_keeps_a_deleted_role_and_warns_about_open_membershi
     live.user_id = fakes.MANAGER_ID
     open_casino(driver, live)
     driver.find_element(By.ID, "open-settings").click()
-    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 5")
+    browser.wait_for(driver, "document.querySelectorAll('#panel-tabs button').length === 6")
     driver.find_element(By.XPATH, "//nav[@id='panel-tabs']/button[text()='Memberships']").click()
     driver.find_element(By.XPATH, "//*[@id='panel-body']//button[text()='Edit']").click()
     role = driver.find_element(By.XPATH, "//label[contains(., 'Needs role')]/select")
@@ -818,8 +818,9 @@ def test_the_craps_shooter_says_they_have_the_dice(driver, live):
     me = me_on_the_hub(live)
     walk_up(driver, "craps")
     driver.find_element(By.ID, "place").click()
-    WebDriverWait(driver, 10).until(lambda _: me.busy)
-    assert me.status == "Craps \u00b7 has the dice"
+    # The hub may pass on the bet a moment before the dice
+    WebDriverWait(driver, 10).until(lambda _: me.status == "Craps \u00b7 has the dice")
+    assert me.busy
 
 
 def test_an_unchanged_status_is_not_sent_again_while_the_table_keeps_talking(driver, live):

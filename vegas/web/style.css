@@ -197,15 +197,15 @@ h3,
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
 }
 
+/* A membership's name in its color, lightened toward cream so a dark one (grey, blue, purple) still reads */
 .tier {
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
-  color: var(--tier-color, var(--cream-dim));
+  color: color-mix(in srgb, var(--tier-color, var(--cream-dim)) 45%, var(--cream));
 }
 
-/* The bar's membership: a small dark pill rimmed in the membership's color, its words lightened toward cream so a dark
-   color (grey, blue, purple) still reads on the burgundy */
+/* The bar's membership: a small dark pill rimmed in the membership's color */
 #tier {
   min-width: 0;
   padding: 1px 8px;
@@ -213,7 +213,6 @@ h3,
   border: 1px solid color-mix(in srgb, var(--tier-color, var(--cream-dim)) 75%, transparent);
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.35);
-  color: color-mix(in srgb, var(--tier-color, var(--cream-dim)) 45%, var(--cream));
   text-overflow: ellipsis;
 }
 
@@ -742,6 +741,55 @@ h3,
 .scene {
   position: absolute;
   inset: 0 0 var(--safe-bottom) var(--safe-left);
+  isolation: isolate;
+  overflow: hidden;
+}
+
+/* A window far wider or taller than the table's painting would leave bare dark at its sides. The same painting, blurred
+   and darkened, fills them, behind the canvas that draws the table. It reaches past the scene by the blur's soft edge */
+.scene::before {
+  content: "";
+  position: absolute;
+  inset: -30px;
+  z-index: -1;
+  background: var(--room, none) center / cover;
+  filter: blur(14px) brightness(0.6);
+}
+
+.table[data-game="allin"] {
+  --room: url("art/allin/hall.jpg");
+}
+
+.table[data-game="blackjack"] {
+  --room: url("art/blackjack/table.jpg");
+}
+
+.table[data-game="coin"] {
+  --room: url("art/coin/table.jpg");
+}
+
+.table[data-game="craps"] {
+  --room: url("art/craps/table.jpg");
+}
+
+.table[data-game="dice"] {
+  --room: url("art/dice/table.jpg");
+}
+
+.table[data-game="double"] {
+  --room: url("art/double/table.jpg");
+}
+
+.table[data-game="hilo"] {
+  --room: url("art/hilo/table.jpg");
+}
+
+.table[data-game="slots"] {
+  --room: url("art/slots/room.jpg");
+}
+
+.table[data-game="war"] {
+  --room: url("art/war/table.jpg");
 }
 
 /* The scene's canvas is a block, so it leaves no gap under it (PixiJS sets touch-action: none on it itself) */
@@ -889,10 +937,13 @@ h3,
   gap: 8px;
 }
 
+/* Three moves share the row on the narrowest dock */
 .moves .button {
   flex: 1;
-  min-width: 90px;
+  min-width: 0;
+  padding-inline: 4px;
   font-size: 17px;
+  white-space: nowrap;
 }
 
 .tray {
@@ -916,6 +967,8 @@ h3,
 
 .choices .button {
   flex: 1;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .multiplier {
@@ -1120,6 +1173,21 @@ h3,
   color: var(--gold-light);
 }
 
+/* The reason stands where the Bet button was, as tall as it. The player's moves take that place on their turn */
+.place-line[hidden] ~ .why {
+  display: flex;
+  align-items: center;
+  min-height: 41px;
+}
+
+.table[data-game="slots"] .why {
+  min-height: 0;
+}
+
+.moves:not([hidden]) ~ .why {
+  display: none;
+}
+
 .players {
   display: flex;
   flex-direction: column;
@@ -1312,8 +1380,12 @@ h3,
   z-index: 10;
 }
 
+/* top, right and overflow undo what browsers give a popover */
 .toast {
+  top: auto;
+  right: auto;
   bottom: calc(18px + var(--safe-bottom));
+  overflow: visible;
   pointer-events: none;
 }
 
@@ -1419,6 +1491,12 @@ dialog::backdrop {
   flex-direction: column;
 }
 
+/* The head and the tabs keep their height however long the body is: only the body scrolls */
+.panel-head,
+.tabs {
+  flex: none;
+}
+
 .panel-head {
   display: flex;
   align-items: center;
@@ -1434,11 +1512,12 @@ dialog::backdrop {
   color: var(--gold-light);
 }
 
+/* A second row on a narrow panel, so no tab is out of sight */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   padding: 8px 10px 0;
-  overflow-x: auto;
   border-bottom: 1px solid var(--gold-deep);
 }
 
@@ -1460,8 +1539,11 @@ dialog::backdrop {
 }
 
 .panel-body {
+  min-height: 0;
   padding: 14px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold-deep) transparent;
   user-select: text;
   -webkit-user-select: text;
 }
@@ -1511,6 +1593,25 @@ dialog::backdrop {
 
 .scroll-x {
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold-deep) transparent;
+}
+
+/* On a narrow panel a table can be wider than it. It scrolls sideways under its first column, which keeps saying whose
+   row it is */
+@media (max-width: 760px) {
+  .grid th,
+  .grid td {
+    padding-inline: 6px;
+  }
+
+  .grid th:first-child,
+  .grid td:first-child {
+    position: sticky;
+    left: 0;
+    padding-left: 0;
+    background: #1c0e07;
+  }
 }
 
 .facts {
@@ -1538,10 +1639,10 @@ dialog::backdrop {
   background: rgba(0, 0, 0, 0.25);
 }
 
-.tier-card h4 {
+.panel-body .tier-card h4 {
   margin: 0 0 6px;
   font: 800 18px "Playfair Display", Georgia, serif;
-  color: var(--tier-color, var(--cream));
+  color: color-mix(in srgb, var(--tier-color, var(--cream-dim)) 45%, var(--cream));
 }
 
 .form {
@@ -1583,18 +1684,117 @@ input[type="checkbox"] {
   accent-color: var(--gold);
 }
 
-.grid input {
+.grid input:not([type="checkbox"]) {
   width: 80px;
+  box-sizing: border-box;
 }
 
 .cut-cell {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
 }
 
-.grid .cut {
-  width: 64px;
+.grid input.cut {
+  width: 60px;
+}
+
+/* Every game's settings: a row each where the panel is wide enough for all their boxes */
+.game-forms .grid th,
+.game-forms .grid td {
+  padding-inline: 5px;
+}
+
+.game-forms .grid td:nth-child(3) input {
+  width: 52px;
+}
+
+/* On a narrower panel a card each: the game's name and its Save, then every box under its own label, so nothing is off
+   to the side. A setting the game doesn't have is left out */
+@media (max-width: 760px) {
+  .game-forms .grid {
+    display: block;
+  }
+
+  .game-forms .grid tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+    gap: 8px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid rgba(212, 175, 55, 0.3);
+  }
+
+  .game-forms .grid tr:first-child,
+  .game-forms .grid td.blank {
+    display: none;
+  }
+
+  .game-forms .grid td {
+    padding: 0;
+    border: 0;
+    line-height: 34px;
+  }
+
+  .game-forms .grid td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--cream-dim);
+  }
+
+  .game-forms .grid td input[type="checkbox"] {
+    display: block;
+    margin: 7px 0;
+  }
+
+  .game-forms .grid input.cut {
+    width: 52px;
+  }
+
+  .game-forms .grid td:first-child {
+    position: static;
+    grid-column: 1 / -2;
+    background: none;
+    color: var(--gold-light);
+    font: 700 17px/32px "Playfair Display", Georgia, serif;
+  }
+
+  .game-forms .grid td:last-child {
+    grid-row: 1;
+    grid-column: -2 / -1;
+    text-align: right;
+  }
+
+  .game-forms .grid td:first-child::before,
+  .game-forms .grid td:last-child::before {
+    content: none;
+  }
+}
+
+/* What players make a day: a headline, then a number a day for every game, all of them first */
+.panel-body .earned {
+  margin: 0;
+  color: var(--gold-light);
+  font: 800 24px/1.2 "Playfair Display", Georgia, serif;
+}
+
+.earnings {
+  margin: 12px 0;
+}
+
+.earnings .grid th,
+.earnings .grid td:first-child {
+  white-space: normal;
+}
+
+.earnings .grid th {
+  vertical-align: bottom;
+}
+
+.earnings .grid tr:nth-child(2) {
+  font-weight: 700;
 }
 
 .panel-body h4 {

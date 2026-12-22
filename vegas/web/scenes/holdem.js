@@ -1377,7 +1377,10 @@ class HoldemTable {
 
   followTurn(state) {
     const turn = state.turn;
-    this.turnAt = turn === null || turn === undefined ? null : { seat: turn, left: state.left, at: performance.now() };
+    // The clock counts from when the table's message came (table.js), not from when it was drawn
+    const ends = state.deadline ?? performance.now() + state.left * 1000;
+    const clocked = state.left !== null && state.left !== undefined;
+    this.turnAt = turn === null || turn === undefined ? null : { seat: turn, ends: clocked ? ends : null };
     const me = this.stage.me();
     const mine = turn !== null && turn === this.mine && (state.waiting || []).includes(me);
     const key = mine ? `${state.hand}:${state.street}:${state.round}:${(state.seats[turn] || {}).bet}` : "";
@@ -1403,11 +1406,11 @@ class HoldemTable {
     }
     this.ringSeat = turn.seat;
     const seat = this.seats[turn.seat];
-    if (turn.left === null || turn.left === undefined) {
+    if (turn.ends === null) {
       seat.drawRing(null, 0, now);
       return;
     }
-    const seconds = Math.max(0, turn.left - (now - turn.at) / 1000);
+    const seconds = Math.max(0, (turn.ends - now) / 1000);
     seat.drawRing(seconds / TURN_SECONDS, seconds, now);
     const whole = Math.ceil(seconds);
     if (this.turnKey && whole <= 5 && whole > 0 && whole !== this.ticked) {

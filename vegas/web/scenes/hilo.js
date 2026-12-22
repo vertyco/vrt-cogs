@@ -2,7 +2,7 @@
 // called; the dice tumble onto the felt above the tray and the zone of their total lights up.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { chipStack, dieSprite, loadArt, rollDice, sparkle } from "./art.js";
-import { ease, fit, fitted, tween, wait } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, seatsFor, tween, wait } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -14,21 +14,28 @@ const CREAM = 0xf6ecd2;
 const GOLD = 0xd4af37;
 const GOLD_LIGHT = 0xf3d77a;
 const INK = 0x1a0f08;
-// Each zone's felt inside the tray, in scene space (measured from art/hilo/table.jpg)
+// Each zone's felt inside the tray, in scene space (measured from art/hilo/table.jpg). Seven has no range: its label
+// says what it pays instead, SEVEN_FACTOR times the table's own multiplier
 const ZONES = [
   { key: "low", word: "LOW", range: "2-6", x: 24, y: 205, width: 277, height: 323 },
-  { key: "seven", word: "SEVEN", range: "×5", x: 309, y: 205, width: 283, height: 323 },
+  { key: "seven", word: "SEVEN", range: "", x: 309, y: 205, width: 283, height: 323 },
   { key: "high", word: "HIGH", range: "8-12", x: 599, y: 205, width: 276, height: 323 },
 ];
+const SEVEN_FACTOR = 5;
 // Where the dice land, on the felt above the tray, and how big they are drawn there
 const DICE = { x: 450, y: 78, scale: 1.4 };
 // How far above its zone's top edge a zone's label sits, clear of the tray's frame
 const LABEL_ABOVE = 46;
 const THROW_FROM = { x: 880, y: -40 };
 const DIE_SPREAD = 48 * 0.7;
-// Players shown per zone before the rest fold into a "+N" spot
+// Players shown per zone before the rest fold into a "+N" spot, and how far apart they stand
 const PER_ZONE = 3;
 const SPOT_GAP = 86;
+// The most room a name gets: with the row to itself, beside one other, and at the ends of three, next to the names of
+// the zones on both sides
+const NAME_ROOM = { alone: 240, pair: 168, end: 99 };
+// The dark plate shows this much past each end of a name
+const NAME_PAD = 7;
 const ROLL_MS = 1400;
 // A winning stack ends this much bigger; a right Seven pays five times as much, so it grows more
 const GROWTH = { low: 1.12, seven: 1.3, high: 1.12 };
@@ -50,11 +57,6 @@ function words(text, size, fill, family = MARKS) {
   return piece;
 }
 
-function shortName(name) {
-  const text = String(name || "");
-  return text.length > 10 ? `${text.slice(0, 9)}…` : text;
-}
-
 // One zone: its tap area, its label, the light for a winning total and a dimmer for the others
 function makeZone(zone, onTap) {
   const piece = new Container();
@@ -71,37 +73,46 @@ function makeZone(zone, onTap) {
   piece.flash = new Graphics().rect(0, 0, zone.width, zone.height).fill({ color: CREAM, alpha: 0.18 });
   piece.dim.visible = piece.light.visible = piece.flash.visible = false;
   piece.spots = new Container();
-  piece.addChild(hit, piece.dim, piece.light, piece.flash, zoneLabel(zone), piece.spots);
+  piece.label = zoneLabel(zone);
+  piece.addChild(hit, piece.dim, piece.light, piece.flash, piece.label, piece.spots);
   return piece;
 }
 
-// "LOW 2-6" on the felt just above its zone: the word in Playfair, the numbers in sans-serif
+// "LOW 2-6" on the felt just above its zone: the word in Playfair, the numbers in sans-serif. say() changes the numbers
 function zoneLabel(zone) {
   const label = new Container();
   const word = words(zone.word, 40, CREAM, FONT);
   const range = words(zone.range, 32, GOLD_LIGHT);
-  const gap = 14;
-  const width = word.width + gap + range.width;
-  word.x = -width / 2 + word.width / 2;
-  range.x = width / 2 - range.width / 2;
   range.y = 2;
+  label.say = (numbers) => {
+    range.text = numbers;
+    const gap = numbers ? 14 : 0;
+    const width = word.width + gap + (numbers ? range.width : 0);
+    word.x = -width / 2 + word.width / 2;
+    range.x = width / 2 - range.width / 2;
+  };
+  label.say(zone.range);
   label.addChild(word, range);
   label.position.set(zone.width / 2, -LABEL_ABOVE);
   return label;
+}
+
+// What a right Seven pays at this table, bet included: "×8.5"
+function sevenPays(stage) {
+  const multiplier = stage.settings()?.multiplier;
+  return multiplier ? `×${+(SEVEN_FACTOR * multiplier).toFixed(2)}` : "";
 }
 
 // The players who called this zone, the viewer first, folded to PER_ZONE spots
 function spotsFor(players, key, me) {
   const here = players.filter((player) => player.choice === key && player.bet);
   here.sort((a, b) => (b.id === me) - (a.id === me));
-  if (here.length <= PER_ZONE) {
-    return { shown: here, more: 0 };
-  }
-  return { shown: here.slice(0, PER_ZONE - 1), more: here.length - (PER_ZONE - 1) };
+  return seatsFor(here, me, PER_ZONE);
 }
 
-// One player's spot: a gold ring for the viewer, their chips (the payout once they've won) and their name
-function makeSpot(player, isMe, nameOf, low) {
+// One player's spot: a gold ring for the viewer, their chips (the payout once they've won) and their name, `size` big
+// and no wider than `room`
+function makeSpot(player, isMe, nameOf, { low, size, room }) {
   const spot = new Container();
   if (isMe) {
     spot.addChild(new Graphics().ellipse(0, 16, 48, 19).stroke({ width: 4, color: GOLD_LIGHT }));
@@ -110,9 +121,11 @@ function makeSpot(player, isMe, nameOf, low) {
   spot.stack = chipStack(won ? player.payout : player.bet);
   spot.stack.scale.set(CHIP_SCALE);
   spot.addChild(spot.stack);
-  const name = words(shortName(nameOf(player.id)), 22, isMe ? GOLD_LIGHT : CREAM);
+  const name = words(nameOf(player.id), size, isMe ? GOLD_LIGHT : CREAM);
+  fitName(name, room);
+  const height = size + 10;
   const pill = new Graphics()
-    .roundRect(-name.width / 2 - 10, -16, name.width + 20, 32, 16)
+    .roundRect(-name.width / 2 - NAME_PAD, -height / 2, name.width + NAME_PAD * 2, height, height / 2)
     .fill({ color: INK, alpha: 0.65 })
     .stroke({ width: 2, color: isMe ? GOLD_LIGHT : GOLD, alpha: isMe ? 1 : 0.5 });
   // Neighbours' names sit at two heights, so long names never cover each other
@@ -135,15 +148,17 @@ function moreSpot(count) {
   return spot;
 }
 
-// Draws one zone's spots; returns each player's spot by id, for the results flourish
-function placeSpots(zonePiece, zone, state, me, nameOf) {
+// Draws one zone's spots, their names `size` big; returns each player's spot by id, for the results flourish
+function placeSpots(zonePiece, zone, state, me, nameOf, size) {
   zonePiece.spots.removeChildren().forEach((child) => child.destroy({ children: true }));
   const { shown, more } = spotsFor(state.players || [], zone.key, me);
   const count = shown.length + (more ? 1 : 0);
   const byId = {};
   const baseline = zone.height - 128;
   shown.forEach((player, index) => {
-    const spot = makeSpot(player, player.id === me, nameOf, index % 2 === 1);
+    const low = index % 2 === 1;
+    const room = count === 1 || (count === 3 && low) ? NAME_ROOM.alone : count === 2 ? NAME_ROOM.pair : NAME_ROOM.end;
+    const spot = makeSpot(player, player.id === me, nameOf, { low, size, room });
     spot.position.set(zone.width / 2 + (index - (count - 1) / 2) * SPOT_GAP, baseline);
     spot.outcome = player.outcome;
     zonePiece.spots.addChild(spot);
@@ -287,12 +302,13 @@ function sceneApi(stage, root, parts) {
   return {
     show(state) {
       const me = stage.me();
+      parts.zonePieces.find((piece) => piece.zone.key === "seven").label.say(sevenPays(stage));
       showDrawn(parts, state.drawn);
       const fresh =
         state.phase === "results" && seen && seen.round === state.round && seen.phase !== "results";
       const animate = fresh && flourished !== state.round;
       for (const piece of parts.zonePieces) {
-        const spots = placeSpots(piece, piece.zone, state, me, stage.nameOf);
+        const spots = placeSpots(piece, piece.zone, state, me, stage.nameOf, readable(root, 22));
         if (state.phase !== "results") {
           continue;
         }
@@ -330,6 +346,9 @@ async function roll(stage, parts, faces) {
   parts.dice.forEach((die) => die.scale.set(1));
   stage.sound.play("throw");
   await rollDice(parts.dice, faces, from, { x: 0, y: 0 }, ROLL_MS);
+  if (parts.total.destroyed) {
+    return;
+  }
   const sum = faces[0] + faces[1];
   stage.sound.play("land");
   parts.total.text = `= ${sum}`;

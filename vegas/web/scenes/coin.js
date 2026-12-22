@@ -4,7 +4,7 @@
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { CHOICES } from "../tray.js";
 import { chipStack, coinSprite, flipCoin, loadArt, moveChips, sparkle } from "./art.js";
-import { ease, fit, fitted, tween } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, seatsFor, tween } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -25,9 +25,11 @@ const SPOTS = {
 const SPOT = { rx: 146, ry: 98 };
 // The house's side of the table, where lost chips go
 const HOUSE = { x: 450, y: 50 };
-// Stacks shown on one spot; anyone past that is counted in a "+N"
+// Places on one spot, and how far apart. With more players than places, the last one is a "+N"
 const PER_SPOT = 3;
 const STACK_GAP = 88;
+// The most room a name gets under a stack that has its spot to itself
+const NAME_ROOM = 200;
 const FLIP_MS = 1600;
 const LABELS = Object.fromEntries(CHOICES.coin.map(([value, label]) => [value, label.toUpperCase()]));
 
@@ -35,11 +37,6 @@ function text(value, style) {
   const piece = new Text({ text: value, style, resolution: 2 });
   piece.anchor.set(0.5);
   return piece;
-}
-
-function shortName(name) {
-  const value = String(name || "");
-  return value.length > 10 ? `${value.slice(0, 9)}…` : value;
 }
 
 // One betting spot: a gold-rimmed circle on the felt with its word, which picks that call in the tray when tapped
@@ -81,18 +78,21 @@ function makeSpot(side, stage) {
   return spot;
 }
 
-function nameTag(name, mine) {
-  return text(shortName(name), {
+function nameTag(name, mine, size, room) {
+  const tag = text(name, {
     fontFamily: NAMES,
     fontWeight: "600",
-    fontSize: 14,
+    fontSize: size,
     fill: mine ? GOLD_LIGHT : CREAM,
     stroke: { color: INK, width: 4 },
   });
+  fitName(tag, room);
+  tag.y = 37 + size / 2;
+  return tag;
 }
 
 // One player's bet on a spot: their chips, their name under them, and a gold ring if it's the viewer's
-function betPiece(player, amount, mine, name) {
+function betPiece(player, amount, mine, tag) {
   const piece = new Container();
   const chips = new Container();
   if (mine) {
@@ -100,10 +100,7 @@ function betPiece(player, amount, mine, name) {
   }
   const stack = chipStack(amount);
   chips.addChild(stack);
-  piece.addChild(chips);
-  const tag = nameTag(name, mine);
-  tag.y = 44;
-  piece.addChild(tag);
+  piece.addChild(chips, tag);
   piece.stack = stack;
   piece.player = player;
   piece.alpha = player.away ? 0.55 : 1;
@@ -161,19 +158,23 @@ export async function createScene(stage) {
     const spot = spots[side];
     spot.pile.removeChildren().forEach((child) => child.destroy({ children: true }));
     const me = stage.me();
-    const shown = ordered(players, me).slice(0, PER_SPOT);
+    const { shown, more } = seatsFor(ordered(players, me), me, PER_SPOT);
+    const places = shown.length + (more ? 1 : 0);
+    const at = (index) => ({ x: (index - (places - 1) / 2) * STACK_GAP, y: 22 });
+    const room = places > 1 ? STACK_GAP - 6 : NAME_ROOM;
+    const size = readable(root, 14);
     const pieces = shown.map((player, index) => {
-      const amount = amountFor(player, results);
-      const piece = betPiece(player, amount, player.id === me, stage.nameOf(player.id));
-      piece.position.set((index - (shown.length - 1) / 2) * STACK_GAP, 22);
+      const mine = player.id === me;
+      const tag = nameTag(stage.nameOf(player.id), mine, size, room);
+      const piece = betPiece(player, amountFor(player, results), mine, tag);
+      piece.position.copyFrom(at(index));
       spot.pile.addChild(piece);
       return piece;
     });
-    const more = players.length - shown.length;
-    if (more > 0) {
-      const tag = text(`+${more}`, { fontFamily: NAMES, fontWeight: "700", fontSize: 16, fill: GOLD_LIGHT });
-      tag.position.set(0, SPOT.ry - 14);
-      spot.pile.addChild(tag);
+    if (more) {
+      const count = text(`+${more}`, { fontFamily: NAMES, fontWeight: "700", fontSize: 30, fill: GOLD_LIGHT });
+      count.position.copyFrom(at(places - 1));
+      spot.pile.addChild(count);
     }
     return pieces;
   }
@@ -235,6 +236,9 @@ export async function createScene(stage) {
       await Promise.all([tween(shadow, { scale: 0.5 }, FLIP_MS, air), flipCoin(coin, event.side, FLIP_MS)]);
     } finally {
       flipping = false;
+    }
+    if (root.destroyed) {
+      return;
     }
     shadow.scale.set(1);
     lastSide = event.side;

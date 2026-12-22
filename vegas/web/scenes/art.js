@@ -12,6 +12,9 @@ export const CARD = { width: 120, height: 168 };
 const CHIP = 52;
 const DIE = 48;
 const COIN = 80;
+// The most chips one stack draws. A bigger bet shows its biggest ones, so a huge one neither buries the table nor slows
+// the page down
+const STACK_CHIPS = 12;
 // Scenes write words in Playfair Display, so loadArt() waits for it. Its numbers are old-style (a "10" reads like
 // "IO"), so card ranks and chip values use the page's bold sans-serif, whose numbers line up
 const FONT = '"Playfair Display", Georgia, serif';
@@ -209,6 +212,9 @@ export function showCard(piece, card) {
 }
 
 export async function dealCard(piece, from, to, ms) {
+  if (piece.destroyed) {
+    return;
+  }
   const turn = (Math.random() < 0.5 ? -1 : 1) * (0.3 + Math.random() * 0.15);
   piece.visible = true;
   piece.position.set(from.x, from.y);
@@ -227,6 +233,9 @@ export async function dealCard(piece, from, to, ms) {
 
 export async function flipCard(piece, card, ms) {
   const end = performance.now() + ms;
+  if (piece.destroyed) {
+    return;
+  }
   const width = piece.scale.x;
   const height = piece.scale.y;
   const y = piece.y;
@@ -268,12 +277,12 @@ export function chipSprite(value) {
   return piece;
 }
 
-// The fewest chips that make amount, largest first
+// The fewest chips that make amount, largest first, up to STACK_CHIPS of them
 function breakdown(amount) {
   const chips = [];
   let rest = Math.max(0, Math.floor(amount));
   for (const value of [...DENOMINATIONS].reverse()) {
-    while (rest >= value) {
+    while (rest >= value && chips.length < STACK_CHIPS) {
       chips.push(value);
       rest -= value;
     }
@@ -284,13 +293,10 @@ function breakdown(amount) {
 export function chipStack(amount) {
   const stack = new Container();
   stack.amount = amount;
-  const chips = breakdown(amount);
-  const columns = Math.ceil(chips.length / 12);
-  chips.forEach((value, index) => {
-    const column = Math.floor(index / 12);
+  breakdown(amount).forEach((value, index) => {
     const chip = chipSprite(value);
-    chip.x = (column - (columns - 1) / 2) * (CHIP + 6) + (Math.random() - 0.5) * 3;
-    chip.y = -(index % 12) * 5 + (Math.random() - 0.5) * 1.5;
+    chip.x = (Math.random() - 0.5) * 3;
+    chip.y = -index * 5 + (Math.random() - 0.5) * 1.5;
     stack.addChild(chip);
   });
   return stack;

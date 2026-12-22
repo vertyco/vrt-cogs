@@ -208,8 +208,8 @@ async def test_a_buy_in_takes_the_credits_within_the_range(money):
 @pytest.mark.asyncio
 async def test_a_buy_in_outside_the_range_or_too_big_is_refused(money):
     sam = member(7)
-    assert await money.buy_in(GUILD, sam, "holdem", 399, 400, 2000) == "Buy-ins here are 400 to 2000."
-    assert await money.buy_in(GUILD, sam, "holdem", 2001, 400, 2000) == "Buy-ins here are 400 to 2000."
+    assert await money.buy_in(GUILD, sam, "holdem", 399, 400, 2000) == "Buy-ins here are 400 to 2,000."
+    assert await money.buy_in(GUILD, sam, "holdem", 2001, 400, 2000) == "Buy-ins here are 400 to 2,000."
     assert await money.buy_in(GUILD, sam, "holdem", 1001, 400, 2000) == "You don't have enough credits for that buy-in."
     assert await money.bank.balance(sam) == 1000
 

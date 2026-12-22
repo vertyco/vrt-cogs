@@ -3,7 +3,7 @@
 // a chip stack along the near rail with their name under it.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { chipStack, dieSprite, loadArt, moveChips, rollDice, sparkle } from "./art.js";
-import { ease, fit, fitted, tween, wait } from "./kit.js";
+import { ease, fit, fitName, fitted, seatsFor, tween, wait } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -86,12 +86,10 @@ function boxRow() {
 }
 
 // Up to SPOTS players along the rail; more than that folds the rest into a "+N" spot at the end
-function spotsFor(players) {
-  if (players.length <= SPOTS) {
-    return players.map((player) => ({ player }));
-  }
-  const shown = players.slice(0, SPOTS - 1).map((player) => ({ player }));
-  return [...shown, { more: players.length - (SPOTS - 1) }];
+function spotsFor(players, me) {
+  const { shown, more } = seatsFor(players, me, SPOTS);
+  const spots = shown.map((player) => ({ player }));
+  return more ? [...spots, { more }] : spots;
 }
 
 function spotStep(count) {
@@ -116,16 +114,6 @@ function shownAmount(player) {
   return player.bet;
 }
 
-// Cuts a name down with an ellipsis until it fits its spot, so neighbors' names never run together
-function shorten(name, room) {
-  const full = name.text;
-  let keep = full.length;
-  while (name.width > room && keep > 1) {
-    keep -= 1;
-    name.text = `${full.slice(0, keep).trimEnd()}…`;
-  }
-}
-
 function drawSpot(spot, { player, more }, mine, nameOf, room) {
   const ring = new Graphics()
     .ellipse(0, 8, 56, 24)
@@ -143,7 +131,7 @@ function drawSpot(spot, { player, more }, mine, nameOf, room) {
   }
   const name = makeText(nameOf(player.id), 28, mine ? GOLD_LIGHT : CREAM);
   name.position.set(0, 98);
-  shorten(name, room);
+  fitName(name, room);
   spot.addChild(name);
 }
 
@@ -210,7 +198,7 @@ export async function createScene(stage) {
     }
     spotsKey = key;
     spotsLayer.removeChildren().forEach((child) => child.destroy({ children: true }));
-    const list = spotsFor(players);
+    const list = spotsFor(players, me);
     spots = list.map((entry, index) => {
       const spot = new Container();
       spot.position.set(spotX(index, list.length), SPOT_Y);

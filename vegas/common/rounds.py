@@ -336,10 +336,12 @@ class BlackjackTable(Table):
 
     async def stand(self, conn) -> None:
         user_id = conn.ctx.author.id
-        if user_id in self.bets:
-            self.standing_up.add(user_id)
-        elif (number := self.seat_of(user_id)) is not None:
-            self.seats[number] = None
+        # A bet still being staked finishes first, so its player keeps the seat for the round they paid for
+        async with self.lock:
+            if user_id in self.bets:
+                self.standing_up.add(user_id)
+            elif (number := self.seat_of(user_id)) is not None:
+                self.seats[number] = None
         await self.push()
 
     def extra_state(self) -> dict:
@@ -427,7 +429,7 @@ class BlackjackTable(Table):
     async def double(self, user_id: int) -> bool:
         bet = self.bets[user_id]
         if not await self.cog.money.extra(bet.terms.scope, bet.member, bet.amount, game=self.game):
-            await self.tell(user_id, {"t": "notice", "text": _("You can't cover a double.")})
+            await self.tell(user_id, {"t": "notice", "game": self.game, "text": _("You can't cover a double.")})
             return False
         bet.amount *= 2
         self.hands[user_id]["doubled"] = True

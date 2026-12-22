@@ -3,7 +3,7 @@
 // player's choice, and going to war burns three cards into the discard tray and deals each side a second card.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { cardSprite, chipStack, dealCard, flipCard, loadArt, sparkle } from "./art.js";
-import { ease, fit, fitted, tween } from "./kit.js";
+import { ease, fit, fitName, fitted, readable, seatsFor, tween } from "./kit.js";
 
 const WIDTH = 900;
 const HEIGHT = 600;
@@ -29,6 +29,8 @@ const SLOTS = [
 const CIRCLE_DY = 107;
 const CIRCLE_RADIUS = 36;
 const NAME_DY = 162;
+// The two boxes nearest the players have their names side by side, so no name is wider than this
+const NAME_ROOM = 126;
 const BOX = { width: 86, height: 118 };
 const DEALER = { x: 450, y: 123, scale: 0.78 };
 const SHOE = { x: 745, y: 92, width: 176 };
@@ -64,11 +66,6 @@ function words(text, size, fill, family = MARKS, weight = "700") {
   return piece;
 }
 
-function shortName(name) {
-  const text = String(name || "");
-  return text.length > 11 ? `${text.slice(0, 10)}…` : text;
-}
-
 function clear(layer) {
   layer.removeChildren().forEach((child) => child.destroy({ children: true }));
 }
@@ -85,21 +82,6 @@ async function loadSprite(file, width) {
 function seated(state) {
   const hands = state.hands || {};
   return (state.players || []).filter((player) => player.bet || hands[player.id] || !player.away);
-}
-
-// The seated players, the viewer kept in view, folded to six spots with a "+N" in the last one
-function seating(state, me) {
-  const players = seated(state);
-  if (players.length <= SLOTS.length) {
-    return { shown: players, more: 0 };
-  }
-  const keep = SLOTS.length - 1;
-  const mine = players.find((player) => player.id === me);
-  let shown = players.slice(0, keep);
-  if (mine && !shown.includes(mine)) {
-    shown = [...players.slice(0, keep - 1), mine];
-  }
-  return { shown, more: players.length - keep };
 }
 
 // Spots fill from the middle of the curve outwards, so a small table sits in front of the dealer
@@ -131,12 +113,14 @@ function badge(text, fill, color) {
   return piece;
 }
 
-function namePill(name, isMe) {
+function namePill(name, isMe, size) {
   const pill = new Container();
-  const label = words(shortName(name), 22, isMe ? GOLD_LIGHT : CREAM);
+  const label = words(name, size, isMe ? GOLD_LIGHT : CREAM);
+  fitName(label, NAME_ROOM);
+  const height = size + 12;
   pill.addChild(
     new Graphics()
-      .roundRect(-label.width / 2 - 12, -17, label.width + 24, 34, 17)
+      .roundRect(-label.width / 2 - 12, -height / 2, label.width + 24, height, height / 2)
       .fill({ color: INK, alpha: 0.7 })
       .stroke({ width: 2, color: isMe ? GOLD_LIGHT : GOLD, alpha: isMe ? 1 : 0.5 }),
     label,
@@ -170,7 +154,7 @@ function stakes(player, hand, dealtWar) {
   return dealtWar ? [player.bet, player.bet] : [player.bet];
 }
 
-function makeSpot(seat, nameOf, isMe) {
+function makeSpot(seat, nameOf, isMe, size) {
   const spot = new Container();
   spot.glow = new Graphics();
   for (let ring = 0; ring < 4; ring += 1) {
@@ -192,7 +176,7 @@ function makeSpot(seat, nameOf, isMe) {
   }
   spot.cards = new Container();
   spot.chips = stacksOf(seat.amounts);
-  spot.addChild(spot.cards, spot.chips, namePill(nameOf(seat.player.id), isMe));
+  spot.addChild(spot.cards, spot.chips, namePill(nameOf(seat.player.id), isMe, size(22)));
   placeCards(spot.cards, seat.cards, CARD_SCALE);
   return spot;
 }
@@ -207,19 +191,22 @@ function moreSpot(count) {
 }
 
 // "choosing..." on a dark pill just under the TIE badge, over the top of the card
-function choosing() {
+function choosing(size) {
   const note = new Container();
-  const label = words("choosing...", 17, CREAM, FONT, "600");
+  const label = words("choosing...", size, CREAM, FONT, "600");
+  const height = size + 7;
   note.addChild(
-    new Graphics().roundRect(-label.width / 2 - 8, -12, label.width + 16, 24, 12).fill({ color: INK, alpha: 0.8 }),
+    new Graphics()
+      .roundRect(-label.width / 2 - 8, -height / 2, label.width + 16, height, height / 2)
+      .fill({ color: INK, alpha: 0.8 }),
     label,
   );
-  note.y = 31;
+  note.y = 19 + height / 2;
   return note;
 }
 
 // TIE pulses while the player chooses; WAR stays up until the war cards decide it
-function addBadge(spot, seat, waiting, pulses) {
+function addBadge(spot, seat, waiting, pulses, size) {
   const status = seat.hand ? seat.hand.status : "";
   let piece = null;
   if (status === "war" || (seat.dealtWar && !["win", "lose"].includes(status))) {
@@ -228,7 +215,7 @@ function addBadge(spot, seat, waiting, pulses) {
     piece = badge("TIE", GOLD, INK);
     pulses.push(piece);
     if (waiting) {
-      piece.addChild(choosing());
+      piece.addChild(choosing(size(17)));
     }
   }
   if (piece) {
@@ -330,6 +317,7 @@ async function buildTable(root) {
   shoe.position.set(SHOE.x, SHOE.y);
   tray.position.set(DISCARD.x, DISCARD.y);
   const parts = {
+    root,
     discard: new Container(),
     dealer: new Container(),
     spots: new Container(),
@@ -401,6 +389,7 @@ function sceneApi(stage, root, parts) {
     result() {},
     layout(width, height) {
       fit(root, width, height);
+      parts.count.style.fontSize = readable(root, 20);
     },
     destroy() {
       stage.app.ticker.remove(pulse);
@@ -468,7 +457,7 @@ function drawSpots(stage, parts, table, state, animate) {
   clear(parts.spots);
   table.pulses = [];
   table.where = {};
-  const { shown, more } = seating(state, me);
+  const { shown, more } = seatsFor(seated(state), me, SLOTS.length);
   const slots = slotsFor(shown.length + (more ? 1 : 0));
   const waiting = new Set(state.waiting || []);
   shown.forEach((player, index) => {
@@ -476,9 +465,10 @@ function drawSpots(stage, parts, table, state, animate) {
     const cards = cardsOf(table, state, player.id);
     const dealtWar = cards.length > 1 && !(hand && hand.war_card);
     const seat = { player, hand, cards, dealtWar, amounts: stakes(player, hand, dealtWar) };
-    const spot = makeSpot(seat, stage.nameOf, player.id === me);
+    const size = (px) => readable(parts.root, px);
+    const spot = makeSpot(seat, stage.nameOf, player.id === me, size);
     spot.position.set(slots[index].x, slots[index].y);
-    addBadge(spot, seat, waiting.has(player.id), table.pulses);
+    addBadge(spot, seat, waiting.has(player.id), table.pulses, size);
     parts.spots.addChild(spot);
     table.where[player.id] = slots[index];
     if (state.phase === "results") {
@@ -517,6 +507,9 @@ async function dealTo(stage, parts, table, event) {
   stage.sound.play("deal");
   await dealCard(piece, MOUTH, target, DEAL_MS);
   await flipCard(piece, event.card, FLIP_MS);
+  if (piece.destroyed) {
+    return;
+  }
   piece.destroy({ children: true });
   if (table.state) {
     showTable(stage, parts, table, { ...table.state, phase: "playing" }, false);
@@ -540,6 +533,9 @@ async function burnCards(stage, parts, table, count) {
     );
   }
   await Promise.all(flights);
+  if (parts.root.destroyed) {
+    return;
+  }
   table.burned = count;
   // Everyone has chosen by the time cards burn
   if (table.state) {

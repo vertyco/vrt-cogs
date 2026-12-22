@@ -38,7 +38,7 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
     """
 
     __author__ = "Vertyco"
-    __version__ = "0.6.0"
+    __version__ = "0.7.0"
 
     def __init__(self, bot: Red):
         super().__init__()
