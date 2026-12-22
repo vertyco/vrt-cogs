@@ -1,3 +1,9 @@
+# [5.2.16] (2026-12-22)
+
+## Bug Fixes
+
+- Turning LevelUp off and back on no longer hands out voice time and XP for the time in between. A member who left voice while it was off kept their old join time, so their next visit was counted from back then
+
 # [5.2.15] (2026-12-22)
 
 ## Bug Fixes

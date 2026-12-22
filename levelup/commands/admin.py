@@ -460,6 +460,8 @@ class Admin(MixinMeta):
         conf = self.db.get_conf(ctx.guild)
         status = _("**Disabled**") if conf.enabled else _("**Enabled**")
         conf.enabled = not conf.enabled
+        # Voice events are skipped while disabled, so join times from before a toggle can't be trusted
+        self.voice_tracking.pop(ctx.guild.id, None)
         self.save()
         await ctx.send(_("LevelUp has been {}").format(status))
 

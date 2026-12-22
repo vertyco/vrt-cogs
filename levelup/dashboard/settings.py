@@ -1110,6 +1110,9 @@ async def handle_settings_page(
                 },
             }
 
+        if validated.enabled != conf.enabled:
+            # Voice events are skipped while disabled, so join times from before a toggle can't be trusted
+            cog.voice_tracking.pop(guild.id, None)
         cog.db.configs[guild.id] = validated
         cog.save(force=True)
         return {
