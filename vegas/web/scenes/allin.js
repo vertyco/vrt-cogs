@@ -2,7 +2,8 @@
 // wheel is the viewer's own, with their name on the stand's plate. One gold slice is the win: its share of the wheel is
 // the true chance, 1 in (multiplier + 2), so it thins as the multiplier grows, and it redraws as the tray's multiplier
 // changes. The bot decides each spin; the wheel turns several times, ticks against the pointer as it slows, and stops
-// where the bot's answer says. The scene contract is the comment at the top of the stand-in scene.
+// where the bot's answer says. The scene contract is the comment at the top of the stand-in scene. The free spin's
+// wheel (scenes/freespin.js) is built from the parts this file exports.
 import { Assets, Container, Graphics, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { money } from "../format.js";
 import { NAME_MAX, shortName } from "../lobby.js";
@@ -23,13 +24,13 @@ const RED_DARK = 0x62101a;
 
 // The wheel, in scene pixels: its middle, the brass rim's outer edge, the painted face inside it, the ring of bulbs,
 // the ring of pegs the pointer ticks against, and the hub
-const CENTER = { x: 280, y: 262 };
-const RIM = 206;
-const FACE = 176;
+export const CENTER = { x: 280, y: 262 };
+export const RIM = 206;
+export const FACE = 176;
 const BULB_RING = 191;
 const BULBS = 28;
-const PEG_RING = 165;
-const HUB = 31;
+export const PEG_RING = 165;
+export const HUB = 31;
 // The pointer hangs from a cap just above the rim and reaches past the pegs
 const POINTER_AT = -RIM - 2;
 const POINTER_LENGTH = RIM + 2 - (PEG_RING - 9);
@@ -101,11 +102,11 @@ const CHASE_DEGREES = 9;
 const WIN_MS = 2000;
 const LOSE_MS = 1400;
 
-function mod(value, size) {
+export function mod(value, size) {
   return ((value % size) + size) % size;
 }
 
-function clamp(value, low, high) {
+export function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
 }
 
@@ -181,7 +182,7 @@ function toRadians(degrees) {
   return ((degrees - 90) * Math.PI) / 180;
 }
 
-function onCircle(degrees, radius) {
+export function onCircle(degrees, radius) {
   const angle = toRadians(degrees);
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
 }
@@ -207,7 +208,7 @@ function goldAt(share) {
 }
 
 // A slice of a ring from `inner` to `outer`, between two angles, added to the drawing's path
-function wedge(drawing, inner, outer, from, to) {
+export function wedge(drawing, inner, outer, from, to) {
   const start = toRadians(from);
   const end = toRadians(to);
   drawing.moveTo(Math.cos(start) * inner, Math.sin(start) * inner);
@@ -332,7 +333,7 @@ function placeLabel(label, width) {
 
 // ---- Building the scene ----
 
-async function loadWheelArt() {
+export async function loadWheelArt() {
   const base = new URL("../art/allin/", import.meta.url).href;
   const [hall, stand] = await Promise.all(
     ["hall.jpg", "stand.png"].map((file) => Assets.load({ src: base + file, data: { autoGenerateMipmaps: true } })),
@@ -340,7 +341,7 @@ async function loadWheelArt() {
   return { hall, stand };
 }
 
-function makeHall(texture) {
+export function makeHall(texture) {
   const hall = new Container();
   const picture = new Sprite(texture);
   picture.anchor.set(0.5);
@@ -358,7 +359,7 @@ function makeHall(texture) {
 }
 
 // The stand, its shadow on the carpet, and the player's name engraved on its plate
-function makeStand(texture) {
+export function makeStand(texture) {
   const stand = new Container();
   const floor = new Graphics();
   const bottom = STAND_AT.y + texture.height * STAND_SCALE - 6;
@@ -383,7 +384,7 @@ function makeStand(texture) {
 }
 
 // The wheel's soft shadow on the stand and the hall behind it
-function makeShadow() {
+export function makeShadow() {
   const shadow = new Graphics();
   for (let ring = 10; ring >= 0; ring -= 1) {
     shadow.circle(0, 0, RIM + ring * 2.2).fill({ color: 0x000000, alpha: 0.055 });
@@ -393,7 +394,7 @@ function makeShadow() {
 }
 
 // The brass rim, lit from the top left. The face covers its middle
-function makeRim() {
+export function makeRim() {
   const rim = new Graphics({ label: "rim" });
   const bands = [
     [RIM + 2.5, 0x24140a],
@@ -421,7 +422,7 @@ function makeRim() {
 
 // Light that stays put while the face turns under it: a shadow the rim casts round the face's edge, darker paint by
 // the hub, and a soft shine at the top left
-function makeShade() {
+export function makeShade() {
   const shade = new Graphics();
   for (let ring = 0; ring < 14; ring += 1) {
     shade.circle(0, 0, FACE - ring * 2 - 1).stroke({ width: 2, color: 0x000000, alpha: 0.3 * (1 - ring / 14) ** 2 });
@@ -439,10 +440,10 @@ function makeShade() {
 
 // Each bulb: a dark socket, its light, and a glow round it. Placed half a step off the top, so none sits under the
 // pointer
-function makeBulbs() {
-  return Array.from({ length: BULBS }, (_, index) => {
+export function makeBulbs(count = BULBS) {
+  return Array.from({ length: count }, (_, index) => {
     const bulb = new Container();
-    const { x, y } = onCircle(((index + 0.5) * 360) / BULBS, BULB_RING);
+    const { x, y } = onCircle(((index + 0.5) * 360) / count, BULB_RING);
     bulb.position.set(x, y);
     const socket = new Graphics().circle(0, 0, 8).fill(0x3a2208).circle(0, 0, 6.6).fill(0x70501f);
     bulb.on = new Graphics().circle(0, 0, 6).fill(0xfff4d4).circle(-1.7, -1.9, 2.1).fill(0xffffff);
@@ -452,7 +453,7 @@ function makeBulbs() {
   });
 }
 
-function makeHub() {
+export function makeHub() {
   const hub = new Graphics();
   hub.circle(2, 3, HUB + 3).fill({ color: 0x000000, alpha: 0.4 });
   const rings = [
@@ -472,7 +473,7 @@ function makeHub() {
 }
 
 // The pointer: a brass blade hanging from a cap with a ruby in it, its shadow falling on the face. It turns on the cap
-function makePointer() {
+export function makePointer() {
   const pointer = new Container({ label: "pointer" });
   pointer.position.set(CENTER.x, CENTER.y + POINTER_AT);
   const blade = (dx, dy) =>

@@ -1,7 +1,8 @@
-// The casino's page: the live connection, the top bar, and switching between the lobby and a table.
+// The casino's page: the live connection, the top bar, and switching between the lobby, a table and the free spin.
 // The bot runs every game; this page sends the player's bets and moves and shows what the bot sends back.
 import { backToMenu, connect } from "activityhub";
 import { money, tierColor } from "./format.js";
+import { asOfNow, SpinScreen, SpinStrip } from "./freespin.js";
 import { Lobby, shortName } from "./lobby.js";
 import * as panels from "./panels.js";
 import { Sound } from "./sound.js";
@@ -42,6 +43,11 @@ const page = {
   game: null,
   table: null,
   lobby: null,
+  // The free spin's strip on the menu, its wheel while the player is there, and the player's newest facts while the
+  // wheel keeps them back
+  strip: null,
+  wheel: null,
+  later: null,
   toastTimer: null,
   // The Slots jackpot in whole credits, as the bot last said
   jackpot: null,
@@ -57,6 +63,9 @@ function $(id) {
 async function start() {
   page.lobby = new Lobby($("lobby"), $("menu"), enter);
   page.lobby.render(null, null);
+  page.strip = new SpinStrip($("menu"), openWheel);
+  // The countdown to the next free spin, and the strip's return when the day changes
+  setInterval(showSpin, 1000);
   bindTopBar();
   panels.setup({
     api: async (name, data) => {
@@ -215,6 +224,9 @@ function receive(data) {
     case "me":
       setMe(data);
       break;
+    case "open_spin":
+      goToSpin();
+      break;
     case "notice":
       toast(data.text);
       // A refusal names its table, which then stops waiting. News from another table (a cash-out at Hold'em after
@@ -243,19 +255,31 @@ function hello(data) {
     page.table?.notice();
     send({ t: "enter", game: page.game });
   }
+  if (data.open_spin) {
+    goToSpin();
+  }
 }
 
 function setMe(me) {
-  page.me = me;
   const now = performance.now();
   page.readyAt = Object.fromEntries(Object.entries(me.ready || {}).map(([key, seconds]) => [key, now + seconds * 1000]));
+  if (me.spin) {
+    me.spin.nextAt = Date.now() + me.spin.next_in * 1000;
+  }
+  // While the wheel turns and its coins fly the facts wait, so the top bar never gives the prize away
+  if (page.wheel?.holding) {
+    page.later = me;
+    return;
+  }
+  page.me = me;
+  page.later = null;
   refresh();
 }
 
 // Everything that shows the casino's settings or the player's facts
 function refresh() {
   const me = page.me;
-  $("casino-name").textContent = page.casino ? `${page.casino.name} Casino` : "Casino";
+  $("casino-name").textContent = page.wheel ? page.wheel.title : page.casino ? `${page.casino.name} Casino` : "Casino";
   $("balance").textContent = me ? money(me.balance) : "-";
   $("currency").textContent = page.currency;
   const tier = $("tier");
@@ -264,6 +288,16 @@ function refresh() {
   $("open-settings").hidden = !page.canManage && !page.owner;
   drawLobby();
   page.table?.update();
+  showSpin();
+}
+
+function spinNow() {
+  return asOfNow((page.later ?? page.me)?.spin ?? null);
+}
+
+function showSpin() {
+  page.strip.render(spinNow());
+  page.wheel?.update();
 }
 
 // The pot on the menu card, and on the machine at Slots, where it waits behind the spin being shown (with the
@@ -303,22 +337,36 @@ function send(message) {
 
 // ---------- Moving around ----------
 
-function enter(game) {
+// Whether the player can walk up to something. Says why when they can't
+function connected() {
   if (page.closed) {
     toast(page.closed, true);
-    return;
+    return false;
   }
   if (!page.conn) {
     toast(page.hub && page.hub.offline ? "Open the casino from Discord to play." : "Still connecting...");
+    return false;
+  }
+  return true;
+}
+
+// Shows one of the page's screens: "lobby", "table" or "spin"
+function showScreen(name) {
+  $("app").dataset.view = name === "lobby" ? "lobby" : "table";
+  for (const id of ["lobby", "table", "spin"]) {
+    $(id).hidden = id !== name;
+  }
+  $("back").setAttribute("aria-label", name === "lobby" ? "Back to the menu" : "Back to the casino");
+}
+
+function enter(game) {
+  if (!connected()) {
     return;
   }
   sound.play("click");
   page.game = game;
-  $("app").dataset.view = "table";
-  $("lobby").hidden = true;
-  $("table").hidden = false;
+  showScreen("table");
   $("table").dataset.game = game;
-  $("back").setAttribute("aria-label", "Back to the casino");
   page.table = new TableView(game, {
     send,
     sound,
@@ -337,20 +385,93 @@ function enter(game) {
 }
 
 function back() {
-  if (!page.table) {
+  if (!page.table && !page.wheel) {
     backToMenu();
     return;
   }
-  send({ t: "lobby" });
-  page.table.close();
-  page.table = null;
-  page.game = null;
-  $("app").dataset.view = "lobby";
-  $("table").hidden = true;
-  $("lobby").hidden = false;
-  $("back").setAttribute("aria-label", "Back to the menu");
+  if (page.table) {
+    send({ t: "lobby" });
+    page.table.close();
+    page.table = null;
+    page.game = null;
+  }
+  showScreen("lobby");
   page.lobby.layout();
+  if (page.wheel) {
+    page.wheel.close();
+    page.wheel = null;
+    settle();
+  }
   report();
+}
+
+// ---------- The free spin ----------
+
+function openWheel() {
+  if (!connected()) {
+    return;
+  }
+  sound.play("chip");
+  showScreen("spin");
+  page.wheel = new SpinScreen({
+    sound,
+    currency: () => page.currency,
+    toast,
+    api: (name) => page.hub.api(name),
+    spin: spinNow,
+    casinoOpen: () => Boolean(page.casino?.open),
+    connected,
+    heard,
+    balances: () => [page.me.balance, (page.later ?? page.me).balance],
+    showBalance,
+    changed: report,
+    settle,
+    leave(why) {
+      back();
+      if (why) {
+        toast(why);
+      }
+    },
+  });
+  refresh();
+  report();
+}
+
+// The payday reply's Free spin button opened this page, or was pressed while it was open already. Without a spin
+// waiting the menu's strip says when the next one comes. A Join walks to the friend instead
+function goToSpin() {
+  if (!spinNow()?.ready || page.wheel || (page.hub.follow && !page.followed)) {
+    return;
+  }
+  if (page.table) {
+    toast("Your free spin is on the casino's menu.");
+    return;
+  }
+  openWheel();
+}
+
+// The facts that came with the bot's answer to a spin. The live connection usually brought newer ones already
+function heard(me) {
+  if (!page.later) {
+    setMe(me);
+  }
+}
+
+// The wheel is done with the old balance, so the newest facts show
+function settle() {
+  page.me = page.later ?? page.me;
+  page.later = null;
+  refresh();
+}
+
+// One more coin landed in the balance
+function showBalance(amount) {
+  $("balance").textContent = money(amount);
+  const purse = $("purse");
+  purse.classList.remove("bump");
+  // Reading the size makes the browser start the bump over for each coin
+  void purse.offsetWidth;
+  purse.classList.add("bump");
 }
 
 // ---------- Who's here ----------
@@ -385,6 +506,9 @@ function followFriend() {
 
 // What the rest of the window sees this player doing, and whether a bet is riding on a round
 function activity() {
+  if (page.wheel) {
+    return ["Taking the free spin", null, page.wheel.turning];
+  }
   if (!page.game) {
     return ["In the lobby", null, false];
   }

@@ -1,7 +1,8 @@
-// The settings panel for casino admins: the casino, what players make from it, its games, memberships, players, and the
-// danger zone.
+// The settings panel for casino admins: the casino, what players make from it, the free spin, its games, memberships,
+// players, and the danger zone.
 // The bot checks every change again and says what's wrong, so this page only helps fill the forms in.
 import { GAMES, TIER_COLORS, avatar, button, duration, make, money } from "./format.js";
+import { CARD, HIGHEST, LOWEST, prizeRows, prizesFor } from "./freespin.js";
 
 const ZERO_MULTIPLIER = "Wait a minute... zero?! Really... I'm a bot and that's more heartless than me! Who hurt you, human?";
 const RESETS = [
@@ -57,6 +58,7 @@ export function settingsTabs(settings, tools) {
   const tabs = {
     Casino: casinoTab,
     Earnings: earningsTab,
+    "Free spin": freeSpinTab,
     Games: gamesTab,
     Memberships: tiersTab,
     Players: playersTab,
@@ -137,11 +139,18 @@ function earningsWords({ days, total, each }, currency) {
   const a = total.month;
   const headline = a ? `Players ${a > 0 ? "make" : "lose"} ${money(Math.abs(a))} ${currency} a day` : "Players break even";
   const span = days >= 30 ? "the last 30 days" : days > 1 ? `the ${days} days logged so far` : "the one day logged so far";
+  const about = `That is the average for all players together over ${span}.`;
+  // Nobody bet, so there is no average player: these are all free spins and released winnings
+  if (each === null) {
+    return [headline, about];
+  }
   const one = each ? `${each > 0 ? "makes" : "loses"} ${money(Math.abs(each))}` : "breaks even";
-  return [
-    headline,
-    `That is the average for all players together over ${span}. The average player ${one} on a day they play.`,
-  ];
+  return [headline, `${about} The average player ${one} on a day they play.`];
+}
+
+// The lines that are no game: the free spin, and winnings an admin released
+function lineName(key) {
+  return GAMES[key] || (key === "freespin" ? "Free daily spin" : "Held wins released");
 }
 
 // What players make from the casino a day, added up from the money log
@@ -168,7 +177,7 @@ async function earningsTab(body, view) {
   const line = (name, made) => [name, signed(made.day), signed(made.week), signed(made.month)];
   const rows = [
     line("All games", found.total),
-    ...found.games.map((game) => line(GAMES[game.key] || "Held wins released", game)),
+    ...found.games.map((game) => line(lineName(game.key), game)),
   ];
   const table = view.tools.grid(["Game", "Last 24 hours", "7-day average", "30-day average"], rows, [1, 2, 3]);
   table.classList.add("earnings");
@@ -184,6 +193,69 @@ async function earningsTab(body, view) {
         "other's chips, so its line is the casino's cut. Winnings on hold count once an admin releases them.",
     ),
   );
+}
+
+// ---------- Free spin ----------
+
+// The typed average as a number, or null when the bot wouldn't take it
+function averageFrom(typed) {
+  const average = /^\d+$/.test(typed.trim()) ? Number(typed) : 0;
+  return average >= LOWEST && average <= HIGHEST ? average : null;
+}
+
+// The wheel an average makes, and what it gives away
+function wheelFor(average, view) {
+  const currency = view.tools.currency();
+  const daily = money(Math.round((average * (CARD + 1)) / CARD));
+  return [
+    make("h3", "", "The wheel this makes"),
+    view.tools.grid(["Chance", "Normal spin", "Gold spin"], prizeRows(prizesFor(average)), [1, 2]),
+    make("p", "dim", "Every slice is equally likely, so a normal spin pays exactly the average over time."),
+    make(
+      "p",
+      "dim",
+      `Every 7th spin is gold and pays double. Someone who spins every day gets about ${daily} ${currency} a day.`,
+    ),
+  ];
+}
+
+function freeSpinTab(body, view) {
+  const { spin, owner } = view.settings;
+  if (spin.shared && !owner) {
+    body.append(
+      make("p", "", "Every server shares one bank, so only the bot owner sets the free spin."),
+      make("p", "dim", spin.on ? "It is on now." : "It is off now."),
+      ...wheelFor(spin.average, view),
+    );
+    return;
+  }
+  const [onSwitch, on] = toggle("Give every player a free spin a day", spin.on);
+  const average = input("number", spin.average, { min: LOWEST, max: HIGHEST, step: 1, inputMode: "numeric" });
+  const form = make("div", "form spin-form");
+  form.append(onSwitch, field(`Average win (${view.tools.currency()})`, average));
+  const actions = make("div", "actions");
+  const store = button("Save", "button primary", async () => {
+    const result = await save(view, "save_spin", { on: on.checked, average: average.value });
+    if (result) {
+      Object.assign(view.settings, result);
+    }
+  });
+  actions.append(store);
+  const wheel = make("div", "spin-prizes");
+  // The wheel follows the number while it is typed
+  const draw = () => {
+    const typed = averageFrom(average.value);
+    store.disabled = typed === null;
+    const wrong = `Enter a whole number from ${LOWEST} to ${money(HIGHEST)}.`;
+    wheel.replaceChildren(...(typed === null ? [make("p", "error", wrong)] : wheelFor(typed, view)));
+  };
+  average.addEventListener("input", draw);
+  draw();
+  body.append(form);
+  if (spin.shared) {
+    body.append(make("p", "dim", "Every server shares one bank, so this is every server's free spin."));
+  }
+  body.append(actions, wheel);
 }
 
 // ---------- Games ----------

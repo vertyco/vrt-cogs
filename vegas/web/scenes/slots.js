@@ -6,7 +6,7 @@
 import { Assets, BlurFilter, Container, Graphics, Rectangle, Sprite, Text } from "../vendor/pixi.min.mjs";
 import { money } from "../format.js";
 import { shortName } from "../lobby.js";
-import { loadArt, sparkle } from "./art.js";
+import { loadArt, rainCoins, sparkle } from "./art.js";
 import { ease, fitted, tween, wait } from "./kit.js";
 
 // Just the machine and its lever with a little room, so the machine is as big as the space allows on a phone
@@ -145,10 +145,6 @@ const TRAY_MOUTH = 150;
 const COIN_SPREAD = 0.2;
 const GRAVITY = 0.00115;
 const COIN_LIFE_MS = 1400;
-// The jackpot's rain of coins behind the machine: how big a coin is in design pixels, and how many fall over how long
-const RAIN_SIZE = 26;
-const RAIN_COINS = 90;
-const RAIN_MS = 3000;
 // The marquee's JACKPOT! grows this much in the jackpot's show, and a reel at full speed blurs up and down by this
 // share of a symbol's height. A reel under SHARP symbols a millisecond isn't blurred, so a crawl can be read
 const SHOW_TITLE = 1.3;
@@ -542,39 +538,6 @@ async function throwCoins(fountain, texture, showing, count, ms, clear) {
       coin.position.set(x0 + vx * t, -up * t + 0.5 * GRAVITY * t * t);
       coin.scale.set(size * Math.cos((t / 1000) * turn), size);
       coin.alpha = Math.min(1, Math.max(0, (COIN_LIFE_MS - t) / 300));
-    }
-  });
-  coins.forEach(({ coin }) => !coin.destroyed && coin.destroy());
-}
-
-// The jackpot's rain: coins falling behind the machine from above the top of `area` (the room on screen, in design
-// pixels) to below its bottom, each its own size, speed and turn, so the whole stage pours with gold past the cabinet
-async function rainCoins(layer, texture, showing, area) {
-  const drop = area.bottom - area.top + 2 * RAIN_SIZE;
-  const coins = Array.from({ length: RAIN_COINS }, (_, index) => {
-    const coin = new Sprite({ texture, label: "flying-coin" });
-    coin.anchor.set(0.5);
-    coin.visible = false;
-    layer.addChild(coin);
-    const fall = 1100 + Math.random() * 700;
-    return {
-      coin,
-      fall,
-      delay: (index / RAIN_COINS) * (RAIN_MS - fall),
-      x: area.left + Math.random() * (area.right - area.left),
-      size: (RAIN_SIZE * (0.65 + Math.random() * 0.7)) / texture.width,
-      turn: 6 + Math.random() * 8,
-      tilt: Math.random() * 6,
-    };
-  });
-  await run(layer, RAIN_MS, (k) => {
-    const now = k * RAIN_MS;
-    const shown = showing();
-    for (const { coin, fall, delay, x, size, turn, tilt } of coins) {
-      const t = (now - delay) / fall;
-      coin.visible = shown && t >= 0 && t <= 1;
-      coin.position.set(x, area.top - RAIN_SIZE + drop * (0.35 * t + 0.65 * t * t));
-      coin.scale.set(size * Math.cos(tilt + (now / 1000) * turn), size);
     }
   });
   coins.forEach(({ coin }) => !coin.destroyed && coin.destroy());
@@ -1086,7 +1049,7 @@ class SlotMachine {
     this.display.title.text = "JACKPOT!";
     fitWidth(this.display.title, DISPLAY.width - 30);
     this.display.title.base = this.display.title.scale.x;
-    rainCoins(this.rain, this.art.coin, showing, this.shownArea());
+    rainCoins(this.rain, this.shownArea(), { texture: this.art.coin, showing });
     const burst = (x) => {
       if (showing()) {
         sparkle(this.fountain, x, 0, 1000);

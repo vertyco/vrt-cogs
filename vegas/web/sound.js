@@ -112,6 +112,11 @@ const TONES = {
   tick(ctx, out, t) {
     tone(ctx, out, { frequency: 1250, start: t, length: 0.05, type: "triangle", level: 0.12 });
   },
+  // The free spin's pointer slipping past a peg: leather on brass, heavier than All In's tick
+  clack(ctx, out, t) {
+    noise(ctx, out, { start: t, length: 0.022, level: 0.5, cutoff: 3200 });
+    tone(ctx, out, { frequency: 620, to: 380, start: t, length: 0.035, type: "triangle", level: 0.16 });
+  },
   // Two raps of a knuckle on the felt: a Hold'em check
   knock(ctx, out, t) {
     for (const at of [0, 0.12]) {

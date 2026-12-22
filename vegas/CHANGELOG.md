@@ -1,5 +1,15 @@
 # Vegas Changelog
 
+## 0.8.0
+
+A free spin of a prize wheel every day, for servers that turn it on.
+
+- **Free daily spin.** Each player gets one free spin a day, on a strip at the top of the casino's menu. Every slice of the wheel wins. Once it is used the strip counts down to the next one, which comes at midnight UTC.
+- **Gold spins.** Every 7th spin is gold and pays double. Missing a day never takes anything off a player's card.
+- **Admins set the average win.** The free spin is off until an admin turns it on in the settings' new **Free spin** tab. One number there sets what a spin pays on average (100 by default), and the tab shows every prize that number makes. When all servers share one bank, only the bot owner can set it, and players get one spin a day for the whole bot.
+- The Earnings tab has a line for what free spins give away. They count in the headline, and what the average player makes still only looks at people who bet. `[p]vegas history` lists every spin, and the House rules show the prizes with their chances.
+- With ExtendedEconomy 0.9.0 or later, the `payday` reply carries a **Free spin** button that opens the casino at the wheel.
+
 ## 0.7.0
 
 What players make from the casino, plus a round of fixes and polish.

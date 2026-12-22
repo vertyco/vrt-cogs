@@ -15,6 +15,10 @@ const COIN = 80;
 // The most chips one stack draws. A bigger bet shows its biggest ones, so a huge one neither buries the table nor slows
 // the page down
 const STACK_CHIPS = 12;
+// A rain of coins: how big a coin is, and how many fall over how long
+const RAIN_SIZE = 26;
+const RAIN_COINS = 90;
+const RAIN_MS = 3000;
 // Scenes write words in Playfair Display, so loadArt() waits for it. Its numbers are old-style (a "10" reads like
 // "IO"), so card ranks and chip values use the page's bold sans-serif, whose numbers line up
 const FONT = '"Playfair Display", Georgia, serif';
@@ -463,4 +467,39 @@ export async function sparkle(parent, x, y, ms, { toward = null, coins = true } 
   if (!burst.destroyed) {
     burst.destroy({ children: true });
   }
+}
+
+// ---- Raining coins ----
+
+// Coins falling through `area` ({left, top, right, bottom} in the layer's space) from above its top, each its own size,
+// speed and turn. They hide while `showing` says the show is over
+export async function rainCoins(layer, area, { texture = textures.heads, showing = () => true } = {}) {
+  const drop = area.bottom - area.top + 2 * RAIN_SIZE;
+  const coins = Array.from({ length: RAIN_COINS }, (_, index) => {
+    const coin = new Sprite({ texture, label: "flying-coin" });
+    coin.anchor.set(0.5);
+    coin.visible = false;
+    layer.addChild(coin);
+    const fall = 1100 + Math.random() * 700;
+    return {
+      coin,
+      fall,
+      delay: (index / RAIN_COINS) * (RAIN_MS - fall),
+      x: area.left + Math.random() * (area.right - area.left),
+      size: (RAIN_SIZE * (0.65 + Math.random() * 0.7)) / texture.width,
+      turn: 6 + Math.random() * 8,
+      tilt: Math.random() * 6,
+    };
+  });
+  await progress(layer, RAIN_MS, (k) => {
+    const now = k * RAIN_MS;
+    const shown = showing();
+    for (const { coin, fall, delay, x, size, turn, tilt } of coins) {
+      const t = (now - delay) / fall;
+      coin.visible = shown && t >= 0 && t <= 1;
+      coin.position.set(x, area.top - RAIN_SIZE + drop * (0.35 * t + 0.65 * t * t));
+      coin.scale.set(size * Math.cos(tilt + (now / 1000) * turn), size);
+    }
+  });
+  coins.forEach(({ coin }) => !coin.destroyed && coin.destroy());
 }

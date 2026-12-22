@@ -5,6 +5,12 @@
   font-display: swap;
 }
 
+/* The free spin wheel's fat numbers: Alfa Slab One's digits, K, M, B and point */
+@font-face {
+  font-family: "Vegas Slab";
+  src: url("fonts/slab-digits.woff2") format("woff2");
+}
+
 /* Classic Vegas: green felt, polished wood, burgundy, gold trim and cream text */
 :root {
   --night: #120a06;
@@ -2685,5 +2691,357 @@ input[type="checkbox"] {
      the room above the bar shows as many of them as fit (holdem.js) */
   .holdem-table .hd-wait.down {
     display: none;
+  }
+}
+
+/* ---------- The free spin ---------- */
+
+/* Its strip on the menu. Everything that takes a bet is burgundy, and the free spin is the one green thing there */
+.free {
+  grid-column: 1 / -1;
+  box-sizing: border-box;
+  width: 100%;
+  overflow: hidden;
+  border: 2px solid var(--gold);
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 25% 10%, #17703f, var(--felt) 65%, #062814);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.55),
+    0 0 18px rgba(243, 215, 122, 0.22),
+    inset 0 0 26px rgba(0, 0, 0, 0.4);
+  color: var(--cream);
+}
+
+button.free {
+  appearance: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 72px;
+  padding: 9px 12px 9px 11px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) {
+  button.free:hover {
+    border-color: var(--gold-light);
+    filter: brightness(1.08);
+  }
+}
+
+button.free:active,
+button.free:focus-visible {
+  border-color: var(--gold-light);
+  filter: brightness(1.12);
+}
+
+.free .title,
+.free .line {
+  display: block;
+}
+
+.free .title {
+  font: 800 19px/1.15 "Playfair Display", Georgia, serif;
+  color: var(--gold-light);
+}
+
+.free .line {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.free .button {
+  padding: 10px 17px;
+}
+
+.mini-wheel {
+  position: relative;
+  box-sizing: border-box;
+  width: 50px;
+  height: 50px;
+  border: 4px solid #d8aa45;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #4a2b08,
+    0 3px 8px rgba(0, 0, 0, 0.5);
+}
+
+.mini-wheel i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  animation: spin-turn 26s linear infinite;
+}
+
+.mini-wheel::after {
+  content: "";
+  position: absolute;
+  inset: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fbe7a6, #b8862b);
+}
+
+/* The card of 7: a dot for each spin, and a star for the gold one */
+.card-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.free .card-dots {
+  display: flex;
+  margin-top: 6px;
+}
+
+.card-dots .dot {
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid #c9a13a;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.4);
+}
+
+.card-dots .dot.full {
+  border-color: #fbe7a6;
+  background: radial-gradient(circle at 35% 30%, #fff3c4, #e2b23c 70%);
+}
+
+.card-dots .star {
+  margin-left: 1px;
+  color: rgba(0, 0, 0, 0.45);
+  font: 400 17px/12px "Segoe UI Symbol", "Segoe UI", system-ui, sans-serif;
+  -webkit-text-stroke: 1px #e0b94c;
+}
+
+.card-dots .star.full {
+  color: #ffd95e;
+}
+
+.card-dots .fresh {
+  animation: spin-fill 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+/* The 7th spin is next: the strip is gold */
+.free.golden {
+  border-color: #fff0c2;
+  background: linear-gradient(100deg, #8a5c14, #d9a83a 32%, #f6d77c 52%, #c9942b 74%, #7b5110);
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.55),
+    0 0 26px rgba(255, 217, 94, 0.5);
+}
+
+.free.golden .title,
+.free.golden .line {
+  color: #2a1606;
+}
+
+.free.golden .line {
+  font-weight: 600;
+}
+
+.free.golden .button {
+  border-color: #3a0a10;
+  background: linear-gradient(#a81d2c, #6f0f1a);
+  color: #ffeeb8;
+}
+
+.free.golden .card-dots .dot.full {
+  border-color: #3a2306;
+  background: #3a2306;
+}
+
+.free.golden .card-dots .star {
+  color: #fff8dc;
+  -webkit-text-stroke: 1px #3a2306;
+  animation: spin-twinkle 1.4s ease-in-out infinite;
+}
+
+/* The day's spin is taken: a slim, quiet line until the next one */
+.free.used {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-color: var(--gold-deep);
+  background: linear-gradient(#0b3a20, #06240f);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+}
+
+.free.used b {
+  color: var(--gold-light);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.free.used .won {
+  color: #cfe3d3;
+  text-align: right;
+}
+
+/* An admin's settings: the switch on a line of its own, and Save right under the number */
+.spin-form .switch {
+  grid-column: 1 / -1;
+}
+
+.spin-prizes {
+  margin-top: 18px;
+}
+
+/* The wheel's own screen: a table whose dock says how to spin, then what the card holds and the way back */
+.spin-table {
+  --room: url("art/allin/hall.jpg");
+}
+
+.spin-table .scene {
+  outline-offset: -4px;
+}
+
+.spin-table .scene canvas {
+  animation: spin-appear 0.35s ease-out;
+}
+
+.spin-table .dock {
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.spin-table .status {
+  font-size: 18px;
+}
+
+.spin-note {
+  margin: 0;
+  color: var(--cream-dim);
+  font-size: 14px;
+}
+
+.spin-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 9px;
+  margin: 8px 0 0;
+  color: var(--gold-light);
+  font-size: 14px;
+}
+
+#spin-home {
+  margin-top: 10px;
+  min-height: 44px;
+  padding-inline: 26px;
+}
+
+/* The prize stands under the wheel (scenes/freespin.js says where) */
+.spin-table .result {
+  top: var(--card-top);
+  bottom: auto;
+}
+
+.spin-table .result .big {
+  font-size: 30px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.spin-table .result .number {
+  white-space: nowrap;
+}
+
+/* A billion fits on one line on the smallest phones too */
+@media (max-width: 340px), (max-height: 340px) {
+  .spin-table .result .big {
+    font-size: 24px;
+  }
+}
+
+/* Upright, the dock keeps one height before, during and after a spin, so the wheel never moves */
+@media (max-aspect-ratio: 1/1) {
+  .spin-table .dock {
+    box-sizing: border-box;
+    height: calc(124px + var(--dock-foot));
+    gap: 4px;
+  }
+
+  .spin-card {
+    margin-top: 4px;
+  }
+
+  #spin-home {
+    margin-top: 4px;
+  }
+}
+
+.coins {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.coins img {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+}
+
+.purse.bump {
+  animation: spin-bump 0.16s ease-out;
+}
+
+@keyframes spin-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes spin-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spin-fill {
+  0% {
+    transform: scale(0.2);
+  }
+  60% {
+    transform: scale(1.7);
+  }
+}
+
+@keyframes spin-twinkle {
+  50% {
+    transform: scale(1.3);
+  }
+}
+
+@keyframes spin-bump {
+  50% {
+    transform: scale(1.09);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-wheel i,
+  .spin-table .scene canvas,
+  .card-dots .fresh,
+  .free.golden .card-dots .star,
+  .purse.bump {
+    animation: none;
   }
 }

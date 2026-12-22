@@ -1,6 +1,7 @@
 // The panels over the casino: House rules, a player's stats, the memberships, and (for admins) the settings.
 // Each one asks the bot for what it shows when it opens, so it is never out of date.
 import { avatar, button, duration, make, money, tierColor } from "./format.js";
+import { prizeRows } from "./freespin.js";
 import { settingsTabs } from "./settings.js";
 
 const CREDIT = "Rebuilt for ActivityHub from Redjumpman's Casino";
@@ -244,6 +245,20 @@ function slotsLine(game) {
   return `Bets ${money(game.min)} to ${money(game.max)} · Jackpot ${money(game.jackpot)}`;
 }
 
+function freeSpinRules(spin) {
+  return [
+    make("h4", "", "Free daily spin"),
+    make(
+      "p",
+      "",
+      "Spin the wheel once a day for free. Every slice is equally likely, and every spin wins. A new spin comes " +
+        "every day at midnight UTC.",
+    ),
+    make("p", "", "Every 7th spin is gold and pays double. Missing a day never empties your card."),
+    grid(["Chance", "Normal spin", "Gold spin"], prizeRows(spin.prizes), [1, 2]),
+  ];
+}
+
 export async function showRules() {
   const body = open("House rules");
   const info = await ask("rules");
@@ -271,6 +286,9 @@ export async function showRules() {
     make("p", "dim", "Wins over the payout limit are held until an admin releases them."),
     make("h3", "", "How to play"),
   );
+  if (info.spin.on) {
+    body.append(...freeSpinRules(info.spin));
+  }
   for (const [key, game] of Object.entries(info.games)) {
     body.append(make("h4", "", game.name));
     if (game.blinds) {

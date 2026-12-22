@@ -25,6 +25,9 @@ GAME_NAMES = {
     "slots": "Slots",
 }
 
+# The free daily spin's name in the money log. Nothing is bet on it, so it isn't one of the GAMES
+FREE_SPIN = "freespin"
+
 # The original's defaults. None means the game has no such setting
 GAME_DEFAULTS = {
     "allin": {"access": 0, "cooldown": 43200, "min_bet": None, "max_bet": None, "multiplier": None},
@@ -49,7 +52,14 @@ HOLDEM_LOWEST_MAX = 200
 # The most the casino may cut from a Hold'em pot, in percent
 CUT_LIMIT = 20.0
 
-CASINO_DEFAULTS = {"name": "Redjumpman's", "is_open": True, "limit_on": False, "limit_amount": 10000}
+CASINO_DEFAULTS = {
+    "name": "Redjumpman's",
+    "is_open": True,
+    "limit_on": False,
+    "limit_amount": 10000,
+    "spin_on": False,
+    "spin_average": 100,
+}
 NAME_LIMIT = 30
 
 # Membership colors, as the original named them, with the colors the page and embeds show

@@ -22,7 +22,7 @@ from .common.store import Store
 from .common.table import Floor
 from .db.tables import TABLES
 from .engine import engine
-from .views.play import PlayView
+from .views.play import PlayView, SpinView
 
 log = logging.getLogger("red.vrt.vegas")
 RequestType = t.Literal["discord_deleted_user", "owner", "user", "user_strict"]
@@ -38,7 +38,7 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
     """
 
     __author__ = "Vertyco"
-    __version__ = "0.7.0"
+    __version__ = "0.8.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -50,11 +50,14 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
         self.table_types = TABLE_TYPES
         # One floor per Activity window, keyed by the window's instance id
         self.floors: dict[str, Floor] = {}
+        # When each player last pressed a Free spin button and its page hasn't opened yet, by server and user id
+        self.presses: dict[tuple[int, int], float] = {}
         self.ready = asyncio.Event()
         self.updater = Updater(bot, self.store, self.bank, self.refresh_players)
         self.starting: asyncio.Task | None = None
         self.updating: asyncio.Task | None = None
         self.play_view: PlayView | None = None
+        self.spin_view: SpinView | None = None
 
     def format_help_for_context(self, ctx: commands.Context):
         helpcmd = super().format_help_for_context(ctx)
@@ -71,8 +74,10 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
 
     async def cog_load(self) -> None:
         self.play_view = PlayView(self)
-        # Play buttons posted before a restart work again once the view is added back
+        self.spin_view = SpinView()
+        # Buttons posted before a restart work again once their views are added back
         self.bot.add_view(self.play_view)
+        self.bot.add_view(self.spin_view)
         self.starting = asyncio.create_task(self.initialize())
 
     async def initialize(self) -> None:
@@ -120,8 +125,9 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
             # The updater stops between passes, so it never leaves a database write half done
             await self.stop_task(self.updating, 10)
         finally:
-            if self.play_view is not None:
-                self.play_view.stop()
+            for view in (self.play_view, self.spin_view):
+                if view is not None:
+                    view.stop()
 
     async def activityhub_game(self) -> dict:
         return {
@@ -170,14 +176,16 @@ class Vegas(VegasCommands, VegasSetCommands, Actions, Sockets, commands.Cog, met
             for conn in list(floor.where):
                 await conn.send(await me(self.store, self.money, floor_scope, conn.ctx.author))
 
-    async def refresh_players(self, scope: int, user_ids: set[int]) -> None:
-        """After the membership updater moved these players, their open pages in that scope get their new facts"""
+    async def refresh_players(self, scope: int | None, user_ids: set[int]) -> None:
+        """After the membership updater moved these players, or one took their free spin, their open pages in that scope
+        (or every page of theirs) get their new facts"""
         for floor in list(self.floors.values()):
-            if await floor.scope() != scope:
+            floor_scope = await floor.scope()
+            if scope is not None and floor_scope != scope:
                 continue
             for conn in list(floor.where):
                 if conn.ctx.author.id in user_ids:
-                    await conn.send(await me(self.store, self.money, scope, conn.ctx.author))
+                    await conn.send(await me(self.store, self.money, floor_scope, conn.ctx.author))
 
     def floor_done(self, floor: Floor) -> None:
         if floor.idle() and self.floors.get(floor.room.instance_id) is floor:

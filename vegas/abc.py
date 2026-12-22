@@ -27,13 +27,18 @@ class MixinMeta(ABC):
         self.table_types: dict
         self.floors: dict[str, Floor]
         self.ready: asyncio.Event
+        self.presses: dict[tuple[int, int], float]
         self.play_view: t.Any
+        self.spin_view: t.Any
 
     @abstractmethod
     async def send_me(self, floor: Floor, member) -> None: ...
 
     @abstractmethod
     async def refresh(self, scope: int | None = None) -> None: ...
+
+    @abstractmethod
+    async def refresh_players(self, scope: int | None, user_ids: set[int]) -> None: ...
 
     @abstractmethod
     def floor_done(self, floor: Floor) -> None: ...

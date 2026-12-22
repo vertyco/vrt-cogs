@@ -144,6 +144,25 @@
         </aside>
       </main>
 
+      <!-- The free spin's wheel, in the same frame as a table; freespin.js runs it -->
+      <main class="table spin-table" id="spin" hidden>
+        <div class="scene-box">
+          <div class="scene" id="spin-scene" role="button" tabindex="0" aria-label="Spin the wheel"></div>
+          <div class="result win" id="spin-result" role="status" hidden>
+            <p class="big" id="spin-big"></p>
+            <p class="small" id="spin-small"></p>
+          </div>
+        </div>
+        <aside class="dock" aria-label="Your free spin">
+          <p class="status" id="spin-status"></p>
+          <p class="spin-note" id="spin-note"></p>
+          <p class="spin-card" id="spin-card"></p>
+          <button type="button" class="button primary" id="spin-home" hidden>Back to the casino</button>
+        </aside>
+      </main>
+      <!-- The coins a free spin won, on their way to the balance -->
+      <div class="coins" id="coins" aria-hidden="true"></div>
+
       <!-- A popover, so a message shows over an open panel or question too (toast in main.js) -->
       <p class="toast" id="toast" role="status" popover="manual" hidden></p>
       <p class="news" id="news" role="status" hidden></p>

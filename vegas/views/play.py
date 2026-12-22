@@ -19,3 +19,22 @@ class PlayView(discord.ui.View):
             return
         # launch must be the first reply to the interaction, and handles its own problems
         await hub.launch(interaction, "vegas")
+
+
+class SpinView(discord.ui.View):
+    """A Free spin button that opens the casino at the wheel. The one view main.py registers answers every press, on
+    messages from before a reload or a restart too"""
+
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label=_("Free spin"), style=discord.ButtonStyle.success, custom_id="vegas:spin")
+    async def spin(self, interaction: discord.Interaction, button: discord.ui.Button):
+        casino = interaction.client.get_cog("Vegas")
+        hub = interaction.client.get_cog("ActivityHub")
+        if casino is None:
+            await interaction.response.send_message(_("The casino isn't loaded right now."), ephemeral=True)
+        elif hub is None:
+            await interaction.response.send_message(_("The casino needs the ActivityHub cog."), ephemeral=True)
+        else:
+            await casino.press_spin(interaction, hub)

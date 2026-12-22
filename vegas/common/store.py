@@ -63,7 +63,8 @@ class Store:
         row = await self.casino(scope)
         for name, value in fields.items():
             setattr(row, name, value)
-        await row.save()
+        # Only the changed columns: the Casino and Free spin tabs both save to this row
+        await row.save(columns=list(fields))
         return row
 
     # ---------- Game settings ----------
@@ -126,13 +127,16 @@ class Store:
 
     # ---------- Players ----------
 
+    async def known_player(self, scope: int, user_id: int) -> Player | None:
+        """The player's row, or None, and no new row, for someone who has none"""
+        return await Player.objects().where((Player.scope == scope) & (Player.user_id == user_id)).first()
+
     async def player(self, scope: int, user_id: int) -> Player:
-        where = (Player.scope == scope) & (Player.user_id == user_id)
-        row = await Player.objects().where(where).first()
+        row = await self.known_player(scope, user_id)
         if row is not None:
             return row
         async with self.lock:
-            row = await Player.objects().where(where).first()
+            row = await self.known_player(scope, user_id)
             if row is None:
                 row = Player(scope=scope, user_id=user_id, membership=None, by_hand=False, pending=0)
                 await row.save()
@@ -162,6 +166,10 @@ class Store:
         row = await self.player(scope, user_id)
         await Player.update({Player.pending: Player.pending + amount}).where(Player.id == row.id)
         return (await Player.objects().where(Player.id == row.id).first()).pending
+
+    async def save_spin(self, player_id: int, **fields) -> None:
+        """A player's free spin of the day (the spin_ columns), by their row's id"""
+        await Player.update(**fields).where(Player.id == player_id)
 
     async def set_membership(self, scope: int, user_id: int, membership_id: int | None, by_hand: bool) -> None:
         row = await self.player(scope, user_id)

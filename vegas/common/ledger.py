@@ -6,7 +6,7 @@ from redbot.core.i18n import Translator
 from redbot.core.utils.chat_formatting import humanize_number
 
 from ..db.tables import Ledger
-from .catalog import GAME_NAMES
+from .catalog import FREE_SPIN, GAME_NAMES
 
 _ = Translator("Vegas", __file__)
 
@@ -33,6 +33,7 @@ CRASH_REFUND = "crash refund"
 REFUND = "refund"
 WAR_BET = "war bet"
 WON_POT = "won"
+GOLD_SPIN = "gold spin"
 
 KEEP_SECONDS = 90 * 86400
 PRUNE_EVERY = 86400
@@ -50,6 +51,8 @@ def signed(amount: int) -> str:
 
 
 def game_name(game: str) -> str:
+    if game == FREE_SPIN:
+        return _("Free spin")
     return GAME_NAMES.get(game, game) if game else _("Pending credits")
 
 

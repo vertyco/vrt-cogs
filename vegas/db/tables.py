@@ -17,6 +17,8 @@ class CasinoSettings(Table):
     is_open = Boolean(default=True)
     limit_on = Boolean(default=False)
     limit_amount = BigInt(default=10000)
+    spin_on = Boolean(default=False, help_text="Every player gets a free spin a day")
+    spin_average = BigInt(default=100, help_text="What a normal free spin pays on average")
 
 
 class GameSettings(Table):
@@ -54,6 +56,11 @@ class Player(Table):
     membership = ForeignKey(references=Membership, null=True, on_delete=OnDelete.set_null)
     by_hand = Boolean(default=False, help_text="The membership was given by an admin, so the updater skips them")
     pending = BigInt(default=0, help_text="Winnings held by the payout limit")
+    spin_day = Integer(default=0, help_text="The day of the last free spin, counted from 1970 in UTC")
+    spin_card = Integer(default=0, help_text="Spins on the card since the last gold one, 7 when that was the last spin")
+    spin_size = Integer(default=0, help_text="The size of slice the last free spin stopped on, 0 to 4")
+    spin_won = BigInt(default=0, help_text="What the last free spin won")
+    spin_held = Boolean(default=False, help_text="The payout limit held what the last free spin won")
 
 
 class PlayerGame(Table):

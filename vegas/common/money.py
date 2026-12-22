@@ -13,13 +13,15 @@ from redbot.core.i18n import Translator
 from redbot.core.utils.chat_formatting import humanize_number
 
 from ..db.tables import Ledger, Player
-from .catalog import GAME_NAMES, HOLDEM, NO_BET_RANGE, NO_MULTIPLIER
+from .catalog import FREE_SPIN, GAME_NAMES, HOLDEM, NO_BET_RANGE, NO_MULTIPLIER
+from .freespin import CARD, day_of, draw, prizes
 from .ledger import (
     BANK_FULL,
     BET,
     BUY_IN,
     CASH_OUT,
     EXTRA,
+    GOLD_SPIN,
     HELD,
     PAYOUT_LIMIT,
     RELEASED,
@@ -90,6 +92,17 @@ class Payout:
     held: bool  # the payout limit held total as pending credits
     returned: int  # a stake given back as it was, never multiplied (War's war bet)
     balance: int
+
+
+@dataclass
+class FreeSpin:
+    size: int  # the size of slice the wheel stopped on, 0 to 4
+    won: int
+    gold: bool
+    held: bool  # the payout limit held won as pending credits
+    card: int  # spins on the card with this one, 7 for the gold spin
+    again: bool  # the day's spin was taken before, and this is that same one
+    prizes: list[int]  # what each size of slice shows, smallest first
 
 
 @dataclass(frozen=True)
@@ -361,6 +374,71 @@ class Money:
                 await self.record(terms.scope, member, key, RETURNED, returned, balance, after, WAR_BET)
                 balance = after
         return Payout(total=total, bonus=bonus, held=held, returned=returned, balance=balance)
+
+    async def spin_scope(self, scope: int) -> int:
+        """Where the free spin's settings and cards are kept. Servers that share one bank share one spin a day, so a
+        player can't collect the same credits in each of them"""
+        return 0 if await self.bank.is_global() else scope
+
+    async def free_spin(self, scope: int, member, rng) -> tuple[FreeSpin | None, str | None]:
+        """Takes the player's free spin of the day and pays it, or says why not. Asking again the same day gives the
+        same spin back and pays nothing, so a page that lost the answer can ask again"""
+        async with self.lock(scope, member.id):
+            casino = await self.store.casino(scope)
+            home = await self.spin_scope(scope)
+            settings = await self.store.casino(home)
+            if not casino.is_open:
+                return None, _("The casino is closed.")
+            if not settings.spin_on:
+                return None, _("The free spin is turned off.")
+            player = await self.store.player(home, member.id)
+            today = day_of(self.clock())
+            if player.spin_day >= today:
+                return self.spin_taken(player, settings.spin_average), None
+            if await self.bank.room(member) <= 0:
+                return None, _("Your balance is already at the maximum. Spend some first, then spin.")
+            card = player.spin_card % CARD + 1
+            wheel = prizes(settings.spin_average, card == CARD)
+            size = draw(rng)
+            held = casino.limit_on and wheel[size] > casino.limit_amount
+            await self.take_spin(
+                scope,
+                member,
+                player,
+                {"spin_day": today, "spin_card": card, "spin_size": size, "spin_won": wheel[size], "spin_held": held},
+            )
+        return FreeSpin(size, wheel[size], card == CARD, held, card, again=False, prizes=wheel), None
+
+    def spin_taken(self, player: Player, average: int) -> FreeSpin:
+        """The spin the player already took today. The average may have changed since, so its own slice shows what it
+        really won"""
+        gold = player.spin_card == CARD
+        wheel = prizes(average, gold)
+        wheel[player.spin_size] = player.spin_won
+        return FreeSpin(
+            player.spin_size, player.spin_won, gold, player.spin_held, player.spin_card, again=True, prizes=wheel
+        )
+
+    async def take_spin(self, scope: int, member, player: Player, spin: dict) -> None:
+        """Marks the spin as used, then pays it. The caller holds the player's lock"""
+        before = {name: getattr(player, name) for name in spin}
+        # Used before paid: a crash between the two loses that day's spin, where the other order could pay it twice
+        await self.store.save_spin(player.id, **spin)
+        try:
+            await self.pay_spin(scope, member, spin["spin_won"], spin["spin_card"] == CARD, spin["spin_held"])
+        except Exception as e:
+            log.error("Couldn't pay player %s's free spin of %s, so it's theirs again", member.id, spin, exc_info=e)
+            await self.store.save_spin(player.id, **before)
+            raise
+
+    async def pay_spin(self, scope: int, member, won: int, gold: bool, held: bool) -> None:
+        before = await self.bank.balance(member)
+        if held:
+            await self.store.add_pending(scope, member.id, won)
+            await self.record(scope, member, FREE_SPIN, HELD, won, before, before, PAYOUT_LIMIT)
+            return
+        after = await self.bank.deposit(member, won)
+        await self.record(scope, member, FREE_SPIN, WIN, won, before, after, GOLD_SPIN if gold else "")
 
     async def reset(self, scope: int, member, what: str, admin: str) -> None:
         """Resets a player's cooldowns, stats, or everything. Everything deletes their row, held winnings included, so

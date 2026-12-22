@@ -19,6 +19,7 @@ from .catalog import (
     NO_MULTIPLIER,
     SLOTS,
 )
+from .freespin import HIGHEST, LOWEST
 from .games.holdem import blinds
 from .games.slots import CENTS, SEED_BETS
 
@@ -71,6 +72,18 @@ def clean_casino(data: dict) -> tuple[dict, str | None]:
             return {}, _("The payout limit must be a whole number, 0 or more.")
         fields["limit_amount"] = amount
     return fields, None
+
+
+def clean_spin(data: dict) -> tuple[dict, str | None]:
+    """The free spin's switch and average, checked"""
+    if not isinstance(data.get("on"), bool):
+        return {}, _("That switch must be on or off.")
+    average = whole(data.get("average"))
+    if average is None or not LOWEST <= average <= HIGHEST:
+        return {}, _("The average must be a whole number from {low} to {high}.").format(
+            low=humanize_number(LOWEST), high=humanize_number(HIGHEST)
+        )
+    return {"spin_on": data["on"], "spin_average": average}, None
 
 
 def clean_game(key: str, data: dict, current_min: int | None, current_max: int | None) -> tuple[dict, str | None]:

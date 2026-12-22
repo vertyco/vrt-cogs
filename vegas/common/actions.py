@@ -1,14 +1,15 @@
-"""The page's one-off requests (hub.api): stats, the House rules, memberships, and the settings panel"""
+"""The page's one-off requests (hub.api): stats, the House rules, memberships, the free spin and the settings panel"""
 
 import re
 import typing as t
+from dataclasses import asdict
 
 from redbot.core.i18n import Translator
 
 from ..abc import MixinMeta
 from .catalog import GAMES, global_bank_needed
-from .edits import clean_casino, clean_game, whole
-from .info import casino_info, earnings, player_stats, tiers
+from .edits import clean_casino, clean_game, clean_spin, whole
+from .info import casino_info, earnings, me, player_stats, spin_info, tiers
 from .memberships import clean_membership, open_tier_warning
 from .perms import can_manage
 from .store import CASINO_RESETS
@@ -35,10 +36,12 @@ class Actions(MixinMeta):
             "player_stats": self.act_player_stats,
             "rules": self.act_rules,
             "memberships": self.act_memberships,
+            "free_spin": self.act_free_spin,
             "settings": self.act_settings,
             "earnings": self.act_earnings,
             "save_casino": self.act_save_casino,
             "save_game": self.act_save_game,
+            "save_spin": self.act_save_spin,
             "save_membership": self.act_save_membership,
             "delete_membership": self.act_delete_membership,
             "find_players": self.act_find_players,
@@ -92,13 +95,31 @@ class Actions(MixinMeta):
         scope, problem = await self.gate(ctx)
         if problem:
             return {"error": problem}
-        return {**await casino_info(self.store, scope), "currency": await self.bank.currency(ctx.guild)}
+        return {
+            **await casino_info(self.store, scope),
+            "currency": await self.bank.currency(ctx.guild),
+            "spin": await spin_info(self.store, self.money, scope),
+        }
 
     async def act_memberships(self, ctx, data: dict) -> dict:
         scope, problem = await self.gate(ctx)
         if problem:
             return {"error": problem}
         return {"tiers": await tiers(self.store, scope, None if scope == 0 else ctx.guild)}
+
+    async def act_free_spin(self, ctx, data: dict) -> dict:
+        """The player's free spin of the day. Asking again gives the same spin back, so a page that lost the answer
+        simply asks again"""
+        scope, problem = await self.gate(ctx)
+        if problem:
+            return {"error": problem}
+        spun, problem = await self.money.free_spin(scope, ctx.author, self.rng)
+        if problem:
+            return {"error": problem}
+        if not spun.again:
+            # In every server: one bank for all of them means one balance and one spin on each page
+            await self.refresh_players(None, {ctx.author.id})
+        return {**asdict(spun), "me": await me(self.store, self.money, scope, ctx.author)}
 
     # ---------- Admins ----------
 
@@ -115,6 +136,7 @@ class Actions(MixinMeta):
             "tiers": await tiers(self.store, scope, None if scope == 0 else ctx.guild),
             "roles": roles,
             "open_tier_warning": open_tier_warning(),
+            "spin": await spin_info(self.store, self.money, scope),
         }
 
     async def act_earnings(self, ctx, data: dict) -> dict:
@@ -146,6 +168,21 @@ class Actions(MixinMeta):
         await self.store.save_game(scope, key, **fields)
         await self.refresh(scope)
         return await casino_info(self.store, scope)
+
+    async def act_save_spin(self, ctx, data: dict) -> dict:
+        scope, problem = await self.gate(ctx, manage=True)
+        if problem:
+            return {"error": problem}
+        home = await self.money.spin_scope(scope)
+        # Every server shares the credits a shared bank's spin gives out, so one server's admins can't set it
+        if home == 0 and not await self.bot.is_owner(ctx.author):
+            return {"error": _("Only the bot owner can do that.")}
+        fields, problem = clean_spin(data)
+        if problem:
+            return {"error": problem}
+        await self.store.save_casino(home, **fields)
+        await self.refresh(None if home == 0 else scope)
+        return {"spin": await spin_info(self.store, self.money, scope)}
 
     async def act_save_membership(self, ctx, data: dict) -> dict:
         scope, problem = await self.gate(ctx, manage=True)
