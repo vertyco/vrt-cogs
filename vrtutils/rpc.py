@@ -480,7 +480,7 @@ class RPCMethods(MixinMeta, ABC):
 
         One button per option plus an 'Other...' free-text button. Answers land
         in self.pending_asks; poll with rpc_get_ask_answer. If target_user_id is
-        set only that user may answer.
+        set the message pings that user and only they may answer.
         """
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
@@ -510,8 +510,15 @@ class RPCMethods(MixinMeta, ABC):
             timeout_seconds=int(timeout_seconds),
             secret=bool(secret),
         )
+        # The ping goes in the content: a mention inside an embed notifies nobody.
+        target = discord.Object(id=int(target_user_id)) if target_user_id else None
         try:
-            message = await channel.send(embed=embed, view=view)
+            message = await channel.send(
+                content=f"<@{target.id}>" if target else None,
+                embed=embed,
+                view=view,
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[target] if target else False),
+            )
         except discord.HTTPException as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
         view.message = message
