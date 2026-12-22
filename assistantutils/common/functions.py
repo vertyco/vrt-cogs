@@ -29,7 +29,7 @@ from .utils import (
     split_permission_overwrite,
     svg_font_dirs,
 )
-from .webfetch import FetchRefused, fetch_public_url, is_text
+from .webfetch import MAX_ASSET_BYTES, FetchRefused, fetch_public_url, is_text
 
 log = logging.getLogger("red.vrt.assistantutils")
 
@@ -165,25 +165,8 @@ class Functions(MixinMeta):
         return perms, normalized, None
 
     async def fetch_remote_asset(self, url: str, field_name: str) -> tuple[bytes | None, str | None]:
-        cleaned = str(url).strip()
-        if not cleaned.startswith(("http://", "https://")):
-            return None, f"`{field_name}` must be an http or https URL."
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(cleaned, timeout=aiohttp.ClientTimeout(total=30)) as response:
-                    if response.status not in (200, 201):
-                        return None, f"Failed to fetch `{field_name}` asset: HTTP {response.status}"
-                    content_type = response.headers.get("Content-Type", "")
-                    if not content_type.startswith("image/"):
-                        return None, f"`{field_name}` URL must point to an image."
-                    data = await response.read()
-                    if not data:
-                        return None, f"`{field_name}` URL returned empty content."
-                    return data, None
-        except asyncio.TimeoutError:
-            return None, f"Fetching `{field_name}` timed out."
-        except Exception as e:
-            return None, f"Failed to fetch `{field_name}` asset: {e}"
+        data, __, error = await self.fetch_remote_resource(url, field_name, ("image/",))
+        return data, error
 
     async def resolve_display_icon_input(self, display_icon: str | None) -> tuple[bytes | str | None, str | None]:
         if display_icon is None:
@@ -209,30 +192,28 @@ class Functions(MixinMeta):
         field_name: str,
         allowed_prefixes: tuple[str, ...],
     ) -> tuple[bytes | None, str | None, str | None]:
-        cleaned = str(url).strip()
-        if not cleaned.startswith(("http://", "https://")):
-            return None, None, f"`{field_name}` must be an http or https URL."
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(cleaned, timeout=aiohttp.ClientTimeout(total=30)) as response:
-                    if response.status not in (200, 201):
-                        return None, None, f"Failed to fetch `{field_name}` resource: HTTP {response.status}"
-                    content_type = response.headers.get("Content-Type", "")
-                    if allowed_prefixes and not any(content_type.startswith(prefix) for prefix in allowed_prefixes):
-                        allowed_text = ", ".join(allowed_prefixes)
-                        return (
-                            None,
-                            None,
-                            f"`{field_name}` URL must point to one of these content types: {allowed_text}.",
-                        )
-                    data = await response.read()
-                    if not data:
-                        return None, None, f"`{field_name}` URL returned empty content."
-                    return data, content_type, None
+            result = await fetch_public_url(
+                url,
+                "GET",
+                {},
+                wanted=lambda content_type: content_type.startswith(allowed_prefixes),
+                max_bytes=MAX_ASSET_BYTES,
+            )
+        except FetchRefused as e:
+            return None, None, f"Failed to fetch `{field_name}`: {e}"
         except asyncio.TimeoutError:
             return None, None, f"Fetching `{field_name}` timed out."
         except Exception as e:
-            return None, None, f"Failed to fetch `{field_name}` resource: {e}"
+            return None, None, f"Failed to fetch `{field_name}`: {e}"
+        if result.status not in (200, 201):
+            return None, None, f"Failed to fetch `{field_name}`: HTTP {result.status}"
+        if not result.content_type.startswith(allowed_prefixes):
+            allowed_text = ", ".join(allowed_prefixes)
+            return None, None, f"`{field_name}` URL must point to one of these content types: {allowed_text}."
+        if not result.data:
+            return None, None, f"`{field_name}` URL returned empty content."
+        return result.data, result.content_type, None
 
     def extension_from_content_type(self, content_type: str | None, default: str = "bin") -> str:
         mapping = {
@@ -648,7 +629,8 @@ class Functions(MixinMeta):
             + list(guild.categories)
             + list(guild.voice_channels)
         )
-        valid_channels = [i for i in valid_channels if i.permissions_for(user).view_channel]
+        viewable = [i for i in valid_channels if i.permissions_for(user).view_channel]
+        valid_channels = [i for i in viewable if self.can_list_thread(i, user)]
         if not valid_channels:
             return "There are no channels this user can view"
         valid_channels = sorted(
@@ -673,6 +655,8 @@ class Functions(MixinMeta):
                 details.append(f"Topic: {topic}")
             text = f"{channel.name} ({', '.join(details)})"
             buffer.write(f"{text}\n")
+        if len(valid_channels) < len(viewable):
+            buffer.write("Private threads the user is in can be missing here. get_channel_info finds them by ID.\n")
         return buffer.getvalue().strip()
 
     async def get_channel_info(
@@ -689,6 +673,8 @@ class Functions(MixinMeta):
 
         if not channel.permissions_for(user).view_channel:
             return "The user you are talking to doesn't have permission to view that channel"
+        if not await self.can_open_thread(channel, user):
+            return "The user you are talking to isn't in that private thread"
 
         buffer = StringIO()
         buffer.write(f"Channel Name: {channel.name}\n")
@@ -730,7 +716,8 @@ class Functions(MixinMeta):
         elif isinstance(channel, discord.CategoryChannel):
             buffer.write(f"Child Channel Count: {len(channel.channels)}\n")
             buffer.write(f"NSFW: {channel.is_nsfw()}\n")
-        buffer.write(f"Permission Overwrites:\n{self.render_channel_overwrites(channel)}")
+        if channel.permissions_for(user).manage_roles:
+            buffer.write(f"Permission Overwrites:\n{self.render_channel_overwrites(channel)}")
         return buffer.getvalue().strip()
 
     async def get_user_info(
@@ -938,6 +925,7 @@ class Functions(MixinMeta):
         self,
         guild: discord.Guild,
         role_name_or_id: str,
+        user: discord.Member | None = None,
         *args,
         **kwargs,
     ):
@@ -958,6 +946,8 @@ class Functions(MixinMeta):
         buffer.write(f"Created At: {role.created_at.strftime('%Y-%m-%d %H:%M:%S')}\n")
         buffer.write(f"Created At (Discord Format): <t:{int(role.created_at.timestamp())}:F>\n")
         buffer.write(f"Member Count: {len(role.members)}\n")
+        if user is None or not user.guild_permissions.manage_roles:
+            return buffer.getvalue().strip()
 
         # Key permissions
         perms = role.permissions
@@ -1473,6 +1463,20 @@ class Functions(MixinMeta):
             return False
         return True
 
+    def can_list_thread(self, channel: discord.abc.GuildChannel | discord.Thread, user: discord.Member) -> bool:
+        """can_open_thread for a whole list: only uses members already known, so it can miss some but costs no request."""
+        if not isinstance(channel, discord.Thread) or not channel.is_private():
+            return True
+        if channel.permissions_for(user).manage_threads:
+            return True
+        return any(member.id == user.id for member in channel.members)
+
+    def can_see_category(self, category: discord.CategoryChannel, user: discord.Member) -> bool:
+        """Discord shows a category to whoever can view it or any channel in it."""
+        return category.permissions_for(user).view_channel or any(
+            channel.permissions_for(user).view_channel for channel in category.channels
+        )
+
     async def is_moderator(self, user: discord.Member | None) -> bool:
         """Same rule as the "mod" permission level of the Assistant cog."""
         if not isinstance(user, discord.Member):
@@ -1982,8 +1986,8 @@ class Functions(MixinMeta):
         """Get a list of all channels within a specific category."""
         category = await asyncio.to_thread(find_category, guild, category_name_or_id)
 
-        if not category:
-            available = ", ".join(c.name for c in guild.categories)
+        if not category or not self.can_see_category(category, user):
+            available = ", ".join(c.name for c in guild.categories if self.can_see_category(c, user))
             return f"No category found matching '{category_name_or_id}'. Available categories: {available}"
 
         channels = category.channels

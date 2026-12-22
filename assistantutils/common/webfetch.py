@@ -2,6 +2,7 @@ import asyncio
 import ipaddress
 import socket
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import aiohttp
@@ -11,6 +12,7 @@ from yarl import URL
 
 MAX_REDIRECTS = 5
 MAX_BYTES = 2 * 1024 * 1024
+MAX_ASSET_BYTES = 10 * 1024 * 1024  # Images and sounds
 TOTAL_TIMEOUT = 30  # Seconds for the whole request, redirects included
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 ORIGIN_BOUND_HEADERS = ("Authorization", "Cookie", "Proxy-Authorization")
@@ -30,6 +32,7 @@ class FetchResult:
     status: int
     content_type: str
     text: str
+    data: bytes = b""
 
 
 def is_public_address(value: str) -> bool:
@@ -86,32 +89,43 @@ def is_text(content_type: str) -> bool:
     return "text/" in content_type or "application/json" in content_type
 
 
-async def read_text(response: aiohttp.ClientResponse) -> str:
-    """Read the body up to MAX_BYTES, counted both as sent and unpacked."""
-    too_large = FetchRefused(f"The page is too large (over {MAX_BYTES // (1024 * 1024)} MB).")
+async def read_body(response: aiohttp.ClientResponse, max_bytes: int) -> bytes:
+    """Read the body up to max_bytes, counted both as sent and unpacked."""
+    too_large = FetchRefused(f"The page is too large (over {max_bytes // (1024 * 1024)} MB).")
     data = bytearray()
     async for chunk in response.content.iter_chunked(64 * 1024):
         data += chunk
-        if len(data) > MAX_BYTES:
+        if len(data) > max_bytes:
             raise too_large
     body = bytes(data)
     encoding = response.headers.get("Content-Encoding", "").strip().lower()
     if body and encoding in ("gzip", "deflate"):
         try:
-            body = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(body, MAX_BYTES + 1)
+            body = zlib.decompressobj(zlib.MAX_WBITS | 32).decompress(body, max_bytes + 1)
         except zlib.error:
             raise FetchRefused("The page could not be unpacked.")
-        if len(body) > MAX_BYTES:
+        if len(body) > max_bytes:
             raise too_large
     elif body and encoding not in ("", "identity"):
         raise FetchRefused("The page could not be unpacked.")
+    return body
+
+
+def decode(body: bytes, charset: str | None) -> str:
     try:
-        return body.decode(response.charset or "utf-8", errors="replace")
+        return body.decode(charset or "utf-8", errors="replace")
     except LookupError:
         return body.decode("utf-8", errors="replace")
 
 
-async def follow(url: str, method: str, headers: dict[str, str], body: str) -> FetchResult:
+async def follow(
+    url: str,
+    method: str,
+    headers: dict[str, str],
+    body: str,
+    wanted: Callable[[str], bool],
+    max_bytes: int,
+) -> FetchResult:
     try:
         current = URL(str(url).strip())
     except ValueError:
@@ -131,9 +145,12 @@ async def follow(url: str, method: str, headers: dict[str, str], body: str) -> F
                 location = response.headers.get("Location")
                 if response.status not in REDIRECT_STATUSES or not location:
                     content_type = response.headers.get("Content-Type", "")
-                    wanted = response.status in (200, 201) and is_text(content_type)
-                    text = await read_text(response) if wanted else ""
-                    return FetchResult(str(response.url), response.status, content_type, text)
+                    result = FetchResult(str(response.url), response.status, content_type, "")
+                    if response.status in (200, 201) and wanted(content_type):
+                        result.data = await read_body(response, max_bytes)
+                        if is_text(content_type):
+                            result.text = decode(result.data, response.charset)
+                    return result
                 try:
                     target = response.url.join(URL(location))
                 except ValueError:
@@ -150,10 +167,19 @@ async def follow(url: str, method: str, headers: dict[str, str], body: str) -> F
     raise FetchRefused(f"Too many redirects (more than {MAX_REDIRECTS}).")
 
 
-async def fetch_public_url(url: str, method: str, headers: dict[str, str], body: str = "") -> FetchResult:
+async def fetch_public_url(
+    url: str,
+    method: str,
+    headers: dict[str, str],
+    body: str = "",
+    wanted: Callable[[str], bool] = is_text,
+    max_bytes: int | None = None,
+) -> FetchResult:
     """Fetch a public http(s) address.
 
     Every host, redirect targets included, must resolve to public addresses only, and the connection goes to the
-    address that was checked. Raises FetchRefused with a text for the user, or asyncio.TimeoutError.
+    address that was checked. The body is read only for content types that `wanted` accepts, up to max_bytes
+    (MAX_BYTES by default). Raises FetchRefused with a text for the user, or asyncio.TimeoutError.
     """
-    return await asyncio.wait_for(follow(url, method, headers, body), timeout=TOTAL_TIMEOUT)
+    request = follow(url, method, headers, body, wanted, max_bytes or MAX_BYTES)
+    return await asyncio.wait_for(request, timeout=TOTAL_TIMEOUT)

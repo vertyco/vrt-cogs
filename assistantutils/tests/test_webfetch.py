@@ -96,7 +96,7 @@ def local_is_public(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(webfetch, "is_public_address", lambda value: value == "127.0.0.1" or real(value))
 
 
-def serve(handler, url: str, method: str = "GET", headers: dict | None = None, body: str = ""):
+def serve(handler, url: str, method: str = "GET", headers: dict | None = None, body: str = "", fetch=fetch_public_url):
     """Run one fetch against a local server. {port} in the url is the server's port."""
 
     async def run():
@@ -109,7 +109,7 @@ def serve(handler, url: str, method: str = "GET", headers: dict | None = None, b
         port = runner.addresses[0][1]
         handler_state["port"] = port
         try:
-            return await fetch_public_url(url.format(port=port), method, headers or {}, body)
+            return await fetch(url.format(port=port), method, headers or {}, body)
         finally:
             await runner.cleanup()
 
@@ -213,7 +213,14 @@ def test_redirect_to_a_public_name_is_followed(monkeypatch: pytest.MonkeyPatch, 
 
 @pytest.mark.parametrize(
     "location",
-    ["http://10.0.0.1/", "http://[::1]/", "http://inside.test/", "//inside.test/", "file:///etc/hostname", "http://127.1/"],
+    [
+        "http://10.0.0.1/",
+        "http://[::1]/",
+        "http://inside.test/",
+        "//inside.test/",
+        "file:///etc/hostname",
+        "http://127.1/",
+    ],
 )
 def test_redirect_hop_is_checked(monkeypatch: pytest.MonkeyPatch, local_is_public: None, location: str) -> None:
     Names(monkeypatch, old_test=[["127.0.0.1"]], inside_test=[["192.168.0.1"]])
@@ -335,3 +342,44 @@ def test_refusal_reaches_the_chat_as_a_sentence(monkeypatch: pytest.MonkeyPatch)
         "status": 0,
         "content": "Only public web addresses can be fetched.",
     }
+
+
+# ---------------------------------------------------------------- images and sounds
+
+
+def fetch_image(url: str, *args: object):
+    return Tools().fetch_remote_resource(url, "image_url", ("image/",))
+
+
+async def picture(request: web.Request) -> web.Response:
+    return web.Response(body=b"\x89PNG", content_type="image/png")
+
+
+def test_asset_from_a_public_name(monkeypatch: pytest.MonkeyPatch, local_is_public: None) -> None:
+    Names(monkeypatch, site_test=[["127.0.0.1"]])
+    assert serve(picture, "http://site.test:{port}/a.png", fetch=fetch_image) == (b"\x89PNG", "image/png", None)
+
+
+@pytest.mark.parametrize("url", ["http://inside.test/a.png", "http://10.0.0.1/a.png", "file:///etc/hostname"])
+def test_asset_address_is_checked(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    Names(monkeypatch, inside_test=[["10.0.0.1"]])
+    for error in (
+        asyncio.run(fetch_image(url))[2],
+        asyncio.run(Tools().fetch_remote_asset(url, "image_url"))[1],
+        asyncio.run(Tools().resolve_optional_image_input(url, "image_url"))[1],
+    ):
+        assert "Only public web addresses" in error or "Only http and https" in error
+
+
+def test_asset_redirect_is_checked(monkeypatch: pytest.MonkeyPatch, local_is_public: None) -> None:
+    Names(monkeypatch, old_test=[["127.0.0.1"]], inside_test=[["10.0.0.1"]])
+    data, __, error = serve(redirect_to("http://inside.test/"), "http://old.test:{port}/start", fetch=fetch_image)
+    assert data is None
+    assert "Only public web addresses" in error
+
+
+def test_asset_type_and_size(monkeypatch: pytest.MonkeyPatch, local_is_public: None) -> None:
+    Names(monkeypatch, site_test=[["127.0.0.1"]])
+    assert "content types: image/" in serve(hello, "http://site.test:{port}/", fetch=fetch_image)[2]
+    monkeypatch.setattr("assistantutils.common.functions.MAX_ASSET_BYTES", 3)
+    assert "too large" in serve(picture, "http://site.test:{port}/", fetch=fetch_image)[2]
