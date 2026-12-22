@@ -30,6 +30,10 @@ class MixinMeta(ABC):
         raise NotImplementedError()
 
     @abstractmethod
+    def take_payday(self) -> None:
+        raise NotImplementedError()
+
+    @abstractmethod
     async def cost_check(self, ctx: commands.Context):
         raise NotImplementedError()
 

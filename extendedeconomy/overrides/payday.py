@@ -1,9 +1,11 @@
 import calendar
 import logging
+import typing as t
 from datetime import datetime, timedelta, timezone
 
 import discord
 from redbot.core import bank, commands, errors
+from redbot.core.bot import Red
 from redbot.core.i18n import Translator
 from redbot.core.utils.chat_formatting import humanize_number
 
@@ -14,7 +16,28 @@ log = logging.getLogger("red.vrt.extendedeconomy.overrides.payday")
 _ = Translator("ExtendedEconomy", __file__)
 
 
+async def spin_view(bot: Red, member: discord.Member) -> t.Optional[discord.ui.View]:
+    """The Vegas cog's Free spin button while this member has a spin waiting. A problem there never stops a payday"""
+    free_spin_view = getattr(bot.get_cog("Vegas"), "free_spin_view", None)
+    if free_spin_view is None:
+        return None
+    try:
+        return await free_spin_view(member)
+    except Exception as e:
+        log.exception("Couldn't get the free spin button from Vegas", exc_info=e)
+        return None
+
+
 class PaydayOverride(MixinMeta):
+    def take_payday(self) -> None:
+        """Has the payday command run our version, and keeps the one it replaces to put back when we unload"""
+        payday: commands.Command = self.bot.get_command("payday")
+        ours = self._extendedeconomy_payday_override.callback
+        if payday and payday.callback is not ours:
+            self.payday_callback = payday.callback
+            payday.callback = ours
+
+    # As the payday command's callback this runs with the Economy cog as self, not this cog
     @commands.command(hidden=True)
     @commands.guild_only()
     async def _extendedeconomy_payday_override(self, ctx: commands.Context):
@@ -64,7 +87,8 @@ class PaydayOverride(MixinMeta):
                         amount=humanize_number(credit_amount),
                         new_balance=humanize_number(await bank.get_balance(author)),
                         pos=humanize_number(pos) if pos else pos,
-                    )
+                    ),
+                    view=await spin_view(self.bot, author),
                 )
                 payload = PaydayClaimInformation(
                     author, ctx.channel, ctx.message, credit_amount, new_balance, old_balance
@@ -135,7 +159,8 @@ class PaydayOverride(MixinMeta):
                         amount=humanize_number(credit_amount),
                         new_balance=humanize_number(await bank.get_balance(author)),
                         pos=humanize_number(pos) if pos else pos,
-                    )
+                    ),
+                    view=await spin_view(self.bot, author),
                 )
                 payload = PaydayClaimInformation(
                     author, ctx.channel, ctx.message, credit_amount, new_balance, old_balance

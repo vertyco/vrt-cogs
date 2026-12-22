@@ -33,7 +33,7 @@ class ExtendedEconomy(
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "0.8.0"
+    __version__ = "0.9.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -99,10 +99,7 @@ class ExtendedEconomy(
                 cmd.add_check(self.slash_cost_check)
             self.checks.add(cogname)
 
-        payday: commands.Command = self.bot.get_command("payday")
-        if payday:
-            self.payday_callback = payday.callback
-            payday.callback = self._extendedeconomy_payday_override.callback
+        self.take_payday()
 
         self.send_payloads.start()
         self.auto_paydays.start()
