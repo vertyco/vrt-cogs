@@ -29,6 +29,7 @@ from .utils import (
     split_permission_overwrite,
     svg_font_dirs,
 )
+from .webfetch import FetchRefused, fetch_public_url, is_text
 
 log = logging.getLogger("red.vrt.assistantutils")
 
@@ -791,6 +792,8 @@ class Functions(MixinMeta):
             return "The user you are chatting with doesn't have permission to view that channel"
         if not channel.permissions_for(user).read_message_history:
             return "The user you are chatting with doesn't have permission to read message history in that channel"
+        if not await self.can_open_thread(channel, user):
+            return "The user you are chatting with isn't in that private thread"
 
         if isinstance(channel, discord.VoiceChannel):
             return "This function only works for text channels, not voice channels."
@@ -1451,6 +1454,31 @@ class Functions(MixinMeta):
         state_word = action.replace("_", " ")
         return f"Applied `{state_word}` to {member.mention}."
 
+    async def can_open_thread(
+        self,
+        channel: discord.abc.GuildChannel | discord.Thread,
+        user: discord.Member,
+    ) -> bool:
+        """Whether the user is in a private thread or can manage it. True for every other channel.
+
+        Thread.permissions_for only looks at the parent channel, so it can't answer this.
+        """
+        if not isinstance(channel, discord.Thread) or not channel.is_private():
+            return True
+        if channel.permissions_for(user).manage_threads:
+            return True
+        try:
+            await channel.fetch_member(user.id)
+        except discord.HTTPException:
+            return False
+        return True
+
+    async def is_moderator(self, user: discord.Member | None) -> bool:
+        """Same rule as the "mod" permission level of the Assistant cog."""
+        if not isinstance(user, discord.Member):
+            return False
+        return user.guild_permissions.manage_messages or await self.bot.is_mod(user)
+
     async def fetch_url(
         self,
         url: str,
@@ -1458,16 +1486,19 @@ class Functions(MixinMeta):
         method: str = "GET",
         body: str = "",
         max_chars: int = 50000,
+        user: discord.Member | None = None,
         *args,
         **kwargs,
     ) -> str:
-        """Fetch a URL and return structured JSON with the final URL, status code, and content."""
+        """Fetch a public URL and return structured JSON with the final URL, status code, and content."""
         log.info(f"Fetching URL: {url} [method={method}]")
 
         allowed_methods = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"}
         method = method.upper()
         if method not in allowed_methods:
             return json.dumps({"url": url, "status": 0, "content": f"Unsupported HTTP method: {method}"})
+        if method != "GET" and not await self.is_moderator(user):
+            return json.dumps({"url": url, "status": 0, "content": "Only moderators can use methods other than GET."})
 
         request_headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -1476,47 +1507,31 @@ class Functions(MixinMeta):
             request_headers.update(headers)
 
         try:
-            async with aiohttp.ClientSession() as session:
-                request_kwargs: dict = {
-                    "headers": request_headers,
-                    "timeout": aiohttp.ClientTimeout(total=30),
-                }
-                if body:
-                    request_kwargs["data"] = body
-                method_fn = getattr(session, method.lower())
-                async with method_fn(url, **request_kwargs) as response:
-                    final_url = str(response.url)
-                    status = response.status
-
-                    if status not in (200, 201):
-                        return json.dumps({"url": final_url, "status": status, "content": f"HTTP {status}"})
-
-                    content_type = response.headers.get("Content-Type", "")
-
-                    if "text/html" in content_type:
-                        html_content = await response.text()
-                        text = markdownify.markdownify(
-                            html_content,
-                            strip=["script", "style", "nav", "header", "footer", "aside", "noscript", "iframe"],
-                            heading_style=markdownify.ATX,
-                        )
-                    elif "application/json" in content_type or "text/" in content_type:
-                        text = await response.text()
-                    else:
-                        return json.dumps(
-                            {"url": final_url, "status": status, "content": f"Unsupported content type: {content_type}"}
-                        )
-
-                    if len(text) > max_chars:
-                        text = text[:max_chars] + "\n\n[Content truncated...]"
-
-                    return json.dumps({"url": final_url, "status": status, "content": text})
-
+            result = await fetch_public_url(url, method, request_headers, body)
+        except FetchRefused as e:
+            return json.dumps({"url": url, "status": 0, "content": str(e)})
         except asyncio.TimeoutError:
             return json.dumps({"url": url, "status": 0, "content": "Request timed out after 30 seconds"})
         except Exception as e:
             log.error(f"Error fetching URL {url}", exc_info=e)
             return json.dumps({"url": url, "status": 0, "content": f"Failed to fetch URL: {str(e)}"})
+
+        if result.status not in (200, 201):
+            content = f"HTTP {result.status}"
+        elif "text/html" in result.content_type:
+            content = markdownify.markdownify(
+                result.text,
+                strip=["script", "style", "nav", "header", "footer", "aside", "noscript", "iframe"],
+                heading_style=markdownify.ATX,
+            )
+        elif is_text(result.content_type):
+            content = result.text
+        else:
+            content = f"Unsupported content type: {result.content_type}"
+
+        if len(content) > max_chars:
+            content = content[:max_chars] + "\n\n[Content truncated...]"
+        return json.dumps({"url": result.url, "status": result.status, "content": content})
 
     async def create_and_send_file(
         self,
@@ -1621,6 +1636,8 @@ class Functions(MixinMeta):
 
         if not channel.permissions_for(user).read_message_history:
             return "You don't have permission to read message history in that channel."
+        if not await self.can_open_thread(channel, user):
+            return "You aren't in that private thread."
         if not channel.permissions_for(guild.me).read_message_history:
             return "I don't have permission to read message history in that channel."
 
@@ -2084,6 +2101,8 @@ class Functions(MixinMeta):
 
         if not channel.permissions_for(user).view_channel:
             return "The user doesn't have permission to view that channel."
+        if not await self.can_open_thread(channel, user):
+            return "The user isn't in that private thread."
         if not channel.permissions_for(guild.me).view_channel:
             return "I don't have permission to view that channel."
 
