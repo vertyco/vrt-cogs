@@ -46,7 +46,7 @@ class XTools(commands.Cog):
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "3.11.11"
+    __version__ = "3.11.12"
 
     def format_help_for_context(self, ctx: commands.Context):
         helpcmd = super().format_help_for_context(ctx)
@@ -91,6 +91,18 @@ class XTools(commands.Cog):
                 data = xmltojson.parse(await resp.text())  # Parse HTML response to JSON
                 data = json.loads(data)
                 return data
+
+    # Get saved clips or screenshots as raw json
+    # The models in xbox-webapi reject the numbers Xbox sends for some text fields
+    @staticmethod
+    async def fetch_saved(xbl_client: XboxLiveClient, url: str, version: str, max_items: int) -> dict:
+        res = await xbl_client.session.get(
+            url,
+            params={"skipItems": 0, "maxItems": max_items},
+            headers={"x-xbl-contract-version": version},
+        )
+        res.raise_for_status()
+        return res.json()
 
     # General authentication manager
     async def auth_manager(self, session, ctx: commands.Context = None):
@@ -542,10 +554,10 @@ class XTools(commands.Cog):
                 return await msg.edit(content="Connection timed out. Try again.", embed=None)
             _, xuid, _, _, _, _, _, _, _ = profile(profile_data)
             try:
-                ss = await xbl_client.screenshots.get_saved_screenshots_by_xuid(xuid=xuid, max_items=10000)
-                data = ss.model_dump(mode="json") if V2 else json.loads(ss.json())
-            except aiohttp.ClientResponseError as e:
-                if e.message == "Forbidden":
+                url = f"https://screenshotsmetadata.xboxlive.com/users/xuid({xuid})/screenshots/saved"
+                data = await self.fetch_saved(xbl_client, url, version="5", max_items=10000)
+            except httpx.HTTPStatusError as e:
+                if e.response.status_code == 403:
                     embed = discord.Embed(
                         description="Forbidden: Cannot get screenshots for user, "
                         "they may have their settings on private",
@@ -553,7 +565,7 @@ class XTools(commands.Cog):
                     )
                 else:
                     embed = discord.Embed(
-                        description=f"Error: {box(e.message)}",
+                        description=f"Error: {box(str(e))}",
                         color=discord.Color.red(),
                     )
                 await msg.edit(embed=embed)
@@ -839,8 +851,9 @@ class XTools(commands.Cog):
                 return await msg.edit(content="Connection timed out. Try again.", embed=None)
             gt, xuid, _, _, _, _, _, _, _ = profile(profile_data)
             try:
-                clips = await xbl_client.gameclips.get_saved_clips_by_xuid(xuid)
-                data = clips.model_dump(mode="json") if V2 else json.loads(clips.json())
+                url = f"https://gameclipsmetadata.xboxlive.com/users/xuid({xuid})/clips/saved"
+                data = await self.fetch_saved(xbl_client, url, version="1", max_items=25)
+                pages = gameclip_embeds(data, gamertag)
             except Exception as e:
                 if "Forbidden" in str(e):
                     embed = discord.Embed(
@@ -850,12 +863,12 @@ class XTools(commands.Cog):
                     )
                     return await msg.edit(embed=embed)
                 else:
+                    log.error("Failed to get game clips", exc_info=e)
                     embed = discord.Embed(
                         color=discord.Color.red(),
                         description=f"Unknown error while fetching xclip data: {e}",
                     )
                     return await msg.edit(embed=embed)
-            pages = gameclip_embeds(data, gamertag)
             if len(pages) == 0:
                 color = discord.Color.red()
                 embed = discord.Embed(description="No game clips found", color=color)

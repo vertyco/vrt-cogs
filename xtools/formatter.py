@@ -189,17 +189,18 @@ def screenshot_embeds(data, gamertag):
     length = len(data["screenshots"])
     cur_page = 1
     for pic in data["screenshots"]:
-        game = pic["title_name"]
-        name = pic["screenshot_name"]
+        game = pic["titleName"]
+        name = pic["screenshotName"]
         if name == "":
             name = "Untitled"
-        caption = pic["user_caption"]
+        caption = pic["userCaption"]
         if caption == "":
             caption = "Uncaptioned"
         views = pic["views"]
-        ss = pic["screenshot_uris"][0]["uri"]
+        ss = pic["screenshotUris"][0]["uri"]
         ss = ss.split("?")[0]
-        timestamp = (datetime.fromisoformat(pic["date_taken"])).strftime("%m/%d/%Y, %H:%M:%S")
+        # Cut to whole seconds, Python before 3.11 can't read the Z or 7 decimals
+        timestamp = datetime.fromisoformat(pic["dateTaken"][:19]).strftime("%m/%d/%Y, %H:%M:%S")
         embed = discord.Embed(color=discord.Color.random(), description=f"**{gamertag}'s Screenshots**")
         embed.set_image(url=ss)
         embed.add_field(
@@ -335,22 +336,23 @@ def friend_embeds(friend_data, main_gamertag):
 def gameclip_embeds(clip_data, gamertag):
     embeds = []
     count = 1
-    clips = clip_data["game_clips"]
+    clips = clip_data["gameClips"]
     for clip in clips:
-        state = clip["state"]
-        recorded_on = fix_timestamp(clip["date_recorded"]).strftime("%m/%d/%Y, %H:%M:%S")
+        # Xbox sends the state as text or as a number, where 6 is Published
+        state = "Published" if clip["state"] == 6 else clip["state"]
+        recorded_on = fix_timestamp(clip["dateRecorded"]).strftime("%m/%d/%Y, %H:%M:%S")
         published = False
         if state == "Published":
             published = True
-        duration = int(clip["duration_in_seconds"])
+        duration = int(clip["durationInSeconds"])
         m, s = divmod(duration, 60)
         views = clip["views"]
-        title = clip["clip_name"]
+        title = clip["clipName"]
         if title == "":
             title = "Untitled"
         thumbnail = clip["thumbnails"][0]["uri"]
-        clip_uri = clip["game_clip_uris"][0]["uri"]
-        game = clip["title_name"]
+        clip_uri = clip["gameClipUris"][0]["uri"]
+        game = clip["titleName"]
         embed = discord.Embed(description=f"**{gamertag}'s Game Clips**", color=discord.Color.random())
         embed.set_image(url=thumbnail)
         clip_info = (
@@ -362,7 +364,7 @@ def gameclip_embeds(clip_data, gamertag):
             f"Recorded on: `{recorded_on}`\n"
         )
         if published:
-            published_on = fix_timestamp(clip["date_published"]).strftime("%m/%d/%Y, %H:%M:%S")
+            published_on = fix_timestamp(clip["datePublished"]).strftime("%m/%d/%Y, %H:%M:%S")
             clip_info += f"Published on `{published_on}`\n"
         clip_info += f"**[Click Here To Watch]({clip_uri})**"
         embed.add_field(name="Clip Info", value=clip_info)
