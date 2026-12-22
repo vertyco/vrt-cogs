@@ -4,6 +4,7 @@ import asyncio
 import gzip
 import json
 import socket
+import threading
 from asyncio import selector_events
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -89,10 +90,18 @@ class Names:
         return getaddrinfo
 
 
+class ServerPorts:
+    """The real ports plus the test server's own."""
+
+    def __contains__(self, port: int) -> bool:
+        return port in (80, 443, handler_state.get("port"))
+
+
 @pytest.fixture
 def local_is_public(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lets the test server on 127.0.0.1 count as public. Every other address keeps the real rule."""
+    """Lets the test server on 127.0.0.1 count as public. Every other address and port keeps the real rule."""
     real = webfetch.is_public_address
+    monkeypatch.setattr(webfetch, "WEB_PORTS", ServerPorts())
     monkeypatch.setattr(webfetch, "is_public_address", lambda value: value == "127.0.0.1" or real(value))
 
 
@@ -159,6 +168,21 @@ def test_shorthand_address_is_refused(monkeypatch: pytest.MonkeyPatch, host: str
     assert names.lookups == []
 
 
+@pytest.mark.parametrize("host", ["site.test", PUBLIC_V4, f"[{PUBLIC_V6}]"])
+@pytest.mark.parametrize("port", [22, 8080, 8443])
+def test_other_ports_are_refused(monkeypatch: pytest.MonkeyPatch, host: str, port: int) -> None:
+    names = Names(monkeypatch, site_test=[[PUBLIC_V4]])
+    for scheme in ("http", "https"):
+        with pytest.raises(FetchRefused, match="standard ports"):
+            asyncio.run(fetch_public_url(f"{scheme}://{host}:{port}/", "GET", {}))
+    assert names.lookups == []
+
+
+@pytest.mark.parametrize("url", ["http://site.test/", "https://site.test/", "http://site.test:80/", "http://site.test:443"])
+def test_standard_ports_pass(url: str) -> None:
+    webfetch.check_url(webfetch.URL(url))
+
+
 # ---------------------------------------------------------------- names
 
 
@@ -220,6 +244,8 @@ def test_redirect_to_a_public_name_is_followed(monkeypatch: pytest.MonkeyPatch, 
         "//inside.test/",
         "file:///etc/hostname",
         "http://127.1/",
+        "http://old.test:22/",
+        "https://old.test:8443/",
     ],
 )
 def test_redirect_hop_is_checked(monkeypatch: pytest.MonkeyPatch, local_is_public: None, location: str) -> None:
@@ -290,6 +316,15 @@ def test_slow_page_is_given_up(monkeypatch: pytest.MonkeyPatch, local_is_public:
         serve(handler, "http://site.test:{port}/")
 
 
+@pytest.mark.parametrize("charset", ["punycode", "PUNYCODE", "no-such-charset", "zlib"])
+def test_odd_charset_is_read_as_utf8(charset: str) -> None:
+    assert webfetch.decode("grüße-abc".encode(), charset) == "grüße-abc"
+
+
+def test_named_charset_is_used() -> None:
+    assert webfetch.decode("grüße".encode("latin-1"), "iso-8859-1") == "grüße"
+
+
 # ---------------------------------------------------------------- the tool
 
 
@@ -342,6 +377,27 @@ def test_refusal_reaches_the_chat_as_a_sentence(monkeypatch: pytest.MonkeyPatch)
         "status": 0,
         "content": "Only public web addresses can be fetched.",
     }
+
+
+def test_page_is_converted_off_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    threads: list[threading.Thread] = []
+
+    def convert(html: str, **options: object) -> str:
+        threads.append(threading.current_thread())
+        return "text"
+
+    monkeypatch.setattr("assistantutils.common.functions.markdownify.markdownify", convert)
+    reply, __ = call(monkeypatch, Tools(), user=member())
+    assert reply["content"] == "text"
+    assert threads and threads[0] is not threading.main_thread()
+
+
+def test_page_that_cannot_be_converted_is_a_sentence(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = webfetch.FetchResult("https://site.test/", 200, "text/html", "<div>" * 3000 + "x" + "</div>" * 3000)
+    monkeypatch.setattr("assistantutils.common.functions.fetch_public_url", AsyncMock(return_value=page))
+    reply = json.loads(asyncio.run(Tools().fetch_url(url="https://site.test/", user=member())))
+    assert reply["status"] == 0
+    assert reply["content"].startswith("Failed to fetch URL")
 
 
 # ---------------------------------------------------------------- images and sounds

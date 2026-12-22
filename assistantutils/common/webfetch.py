@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import ipaddress
 import socket
 import zlib
@@ -15,6 +16,7 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_ASSET_BYTES = 10 * 1024 * 1024  # Images and sounds
 TOTAL_TIMEOUT = 30  # Seconds for the whole request, redirects included
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+WEB_PORTS = (80, 443)
 ORIGIN_BOUND_HEADERS = ("Authorization", "Cookie", "Proxy-Authorization")
 
 GLOBAL_IPV6 = ipaddress.ip_network("2000::/3")
@@ -44,12 +46,14 @@ def is_public_address(value: str) -> bool:
 
 
 def check_url(url: URL) -> None:
-    """Refuse other schemes and IP addresses that aren't public. Host names are checked by PublicResolver."""
+    """Refuse other schemes and ports, and IP addresses that aren't public. PublicResolver checks host names."""
     if url.scheme not in ("http", "https"):
         raise FetchRefused("Only http and https addresses can be fetched.")
     host = url.raw_host
     if not host:
         raise FetchRefused("That is not a valid web address.")
+    if url.port not in WEB_PORTS:
+        raise FetchRefused("Only web addresses on the standard ports (80 and 443) can be fetched.")
     try:
         public = is_public_address(host)
     except ValueError:
@@ -112,8 +116,13 @@ async def read_body(response: aiohttp.ClientResponse, max_bytes: int) -> bytes:
 
 
 def decode(body: bytes, charset: str | None) -> str:
+    """Decode with the charset the page names. Unknown ones fall back to UTF-8, and so does punycode, which is for
+    host names and slow on whole pages."""
+    charset = charset or "utf-8"
     try:
-        return body.decode(charset or "utf-8", errors="replace")
+        if codecs.lookup(charset).name == "punycode":
+            charset = "utf-8"
+        return body.decode(charset, errors="replace")
     except LookupError:
         return body.decode("utf-8", errors="replace")
 

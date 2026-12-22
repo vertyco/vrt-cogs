@@ -1512,6 +1512,20 @@ class Functions(MixinMeta):
 
         try:
             result = await fetch_public_url(url, method, request_headers, body)
+            if result.status not in (200, 201):
+                content = f"HTTP {result.status}"
+            elif "text/html" in result.content_type:
+                # In a thread, since a large page takes many seconds to convert
+                content = await asyncio.to_thread(
+                    markdownify.markdownify,
+                    result.text,
+                    strip=["script", "style", "nav", "header", "footer", "aside", "noscript", "iframe"],
+                    heading_style=markdownify.ATX,
+                )
+            elif is_text(result.content_type):
+                content = result.text
+            else:
+                content = f"Unsupported content type: {result.content_type}"
         except FetchRefused as e:
             return json.dumps({"url": url, "status": 0, "content": str(e)})
         except asyncio.TimeoutError:
@@ -1519,19 +1533,6 @@ class Functions(MixinMeta):
         except Exception as e:
             log.error(f"Error fetching URL {url}", exc_info=e)
             return json.dumps({"url": url, "status": 0, "content": f"Failed to fetch URL: {str(e)}"})
-
-        if result.status not in (200, 201):
-            content = f"HTTP {result.status}"
-        elif "text/html" in result.content_type:
-            content = markdownify.markdownify(
-                result.text,
-                strip=["script", "style", "nav", "header", "footer", "aside", "noscript", "iframe"],
-                heading_style=markdownify.ATX,
-            )
-        elif is_text(result.content_type):
-            content = result.text
-        else:
-            content = f"Unsupported content type: {result.content_type}"
 
         if len(content) > max_chars:
             content = content[:max_chars] + "\n\n[Content truncated...]"

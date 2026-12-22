@@ -155,7 +155,7 @@ FETCH_URL = {
     "description": (
         "Fetch a URL and return a JSON object with 'url' (final URL after redirects), "
         "'status' (HTTP status code), and 'content' (page text as Markdown for HTML, raw for JSON/plain text). "
-        "Only public http and https addresses work. "
+        "Only public http and https addresses on the standard ports work. "
         "Supports GET; moderators can also use POST, PUT, PATCH, DELETE, and HEAD."
     ),
     "parameters": {
