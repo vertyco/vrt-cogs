@@ -1,5 +1,10 @@
 # ActivityHub Changelog
 
+## 0.20.4
+
+- On phones the menu's background loop now starts with the first tap anywhere. Before, a tap that pressed nothing didn't count, and on an iPhone the loop could stay off.
+- DEVELOPERS.md: the checklist says which presses to start a game's sound on, so it works from the first tap on a phone.
+
 ## 0.20.3
 
 - A button that opens one game now goes straight to it for games that only show to some players (with `visible`), like it already did for every other game. The bot asks the game about the player when the button is pressed. Before, those games showed the menu during the login and opened only after it. A player the game hides from still gets the menu, as before.

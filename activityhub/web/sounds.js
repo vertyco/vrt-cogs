@@ -90,8 +90,8 @@ export class MenuSounds {
     // Where in the file it stopped, in seconds, so it picks up from there
     this.ambientAt = AMBIENT_WRAP;
     // Browsers only let a page make sound after the player clicks, taps or presses a key,
-    // unless the frame around it allows autoplay
-    for (const type of ["pointerdown", "keydown"]) {
+    // unless the frame around it allows autoplay. A finger's pointerdown doesn't count, its pointerup and touchend do
+    for (const type of ["pointerdown", "pointerup", "touchend", "keydown"]) {
       document.addEventListener(type, () => this.unlock(), { capture: true });
     }
     document.addEventListener("visibilitychange", () => this.updateAmbient());
