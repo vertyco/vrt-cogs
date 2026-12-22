@@ -1,5 +1,9 @@
 # Sandfall Changelog
 
+## 0.3.3
+
+- On phones the sound now starts with the first tap. Before, the first tap didn't count, and on an iPhone the sound could stay off.
+
 ## 0.3.2
 
 - The music no longer pauses the music, podcast or audiobook a player has on in another app on their phone. On an iPhone, Sandfall's music is now silent when the phone is switched to silent, like its sound effects.
