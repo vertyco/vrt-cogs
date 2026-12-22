@@ -118,10 +118,12 @@ export class Sound {
     this.loading = null;
     this.voices = [];
     this.nextTimer = null;
-    // Browsers only allow sound after the player touches the page
+    // Browsers only allow sound after the player touches the page. A finger's pointerdown doesn't count on phones, its
+    // pointerup and touchend do
     const unlock = () => this.unlock();
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
+    for (const press of ["pointerdown", "pointerup", "touchend", "keydown"]) {
+      window.addEventListener(press, unlock);
+    }
     document.addEventListener("visibilitychange", () => this.update());
     window.addEventListener("pagehide", () => this.close());
   }

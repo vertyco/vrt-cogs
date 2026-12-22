@@ -1,5 +1,9 @@
 # Marble Munch Changelog
 
+## 0.6.2
+
+- On phones the sound now starts with the first tap. Before, the first tap didn't count, and on an iPhone the sound could stay off.
+
 ## 0.6.1
 
 Needs ActivityHub 0.8.0 or later.
