@@ -18,6 +18,15 @@ from activityhub.tests.fakes import make_hub
 
 REMOVE = object()
 HUB_VERSION = "0.8.0"
+REPO = Path(__file__).resolve().parents[2]
+# The page folder of every game in this repo, and of the menu itself
+WEB_FOLDERS = sorted([*REPO.glob("*/web"), *REPO.glob("activityhub/*/**/web")])
+MEDIA_ELEMENT = re.compile(
+    r"""<(audio|video)\b|\bnew\s+Audio\b|\b(createElement|createElementNS|el)\([^)]*["'`](audio|video)["'`]"""
+    r"""|\bcreateMediaElementSource\b"""
+)
+COMMENT_LINE = re.compile(r"^\s*(//|/?\*|<!--).*$", re.M)
+VIDEO_FILES = {".mp4", ".m4v", ".mov", ".webm", ".ogv"}
 
 
 class GameCog:
@@ -1091,3 +1100,18 @@ async def test_adding_a_cog_again_replaces_its_activities_and_refusals(web_dir):
     await registry.add(ManyCog(web_dir, {"key": "shop"}, {"key": "editor"}, {"key": "NOPE"}))
     await registry.add(ManyCog(web_dir, {"key": "shop"}, {"key": "arena"}))
     assert list(registry.games) == ["shop", "arena"] and registry.failed == {}
+
+
+@pytest.mark.parametrize("folder", WEB_FOLDERS, ids=lambda folder: folder.relative_to(REPO).as_posix())
+def test_no_page_makes_an_audio_or_video_element(folder):
+    """On a phone, an element that plays takes over the sound and pauses the player's own music or audiobook"""
+    found = []
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder)
+        # PixiJS makes a <video> for a video file it's asked to load, so the file itself is refused
+        if path.suffix.lower() in VIDEO_FILES:
+            found.append(name.as_posix())
+        elif path.suffix in {".html", ".js", ".mjs"} and "vendor" not in name.parts:
+            code = COMMENT_LINE.sub("", path.read_text(encoding="utf-8"))
+            found += [f"{name.as_posix()}: {match[0]}" for match in MEDIA_ELEMENT.finditer(code)]
+    assert not found, "Play sound through Web Audio instead. DEVELOPERS.md's checklist says how"
