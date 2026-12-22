@@ -1,5 +1,9 @@
 # Boulder Bash Changelog
 
+## 0.4.2
+
+- On phones the sound now starts with the first tap. Before, the first tap didn't count, and on an iPhone the sound could stay off.
+
 ## 0.4.1
 
 - A speaker button now shows during a game and opens the same sound panel as the title's Sound sign, so the music and sound effects can be changed without ending the game. It sits under End Game on wide screens and beside the people button on an upright phone.
