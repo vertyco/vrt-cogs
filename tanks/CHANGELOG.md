@@ -1,5 +1,9 @@
 # Tanks Changelog
 
+## 0.4.1
+
+- On phones the sound now starts with the first tap. Before, the first tap didn't count, and on an iPhone the sound could stay off.
+
 ## 0.4.0
 
 - The angle and power show right beside their sliders, in big numbers that change as you drag. On your turn the bar above the field leaves them out.
