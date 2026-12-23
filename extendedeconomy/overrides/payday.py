@@ -28,6 +28,19 @@ async def spin_view(bot: Red, member: discord.Member) -> t.Optional[discord.ui.V
         return None
 
 
+async def spin_offer(bot: Red, ctx: commands.Context) -> t.Tuple[str, t.Optional[discord.ui.View]]:
+    """
+    What a payday reply says about the member's waiting free spin: a line to add to it, and the button. Both are empty
+    when no spin is waiting. Discord never opens games in a private thread, so the reply gets the line there, and the
+    button everywhere else
+    """
+    view = await spin_view(bot, ctx.author)
+    if view is None or ctx.channel.type is not discord.ChannelType.private_thread:
+        return "", view
+    line = _("You also have a free spin. Games can't open in this thread, so open Vegas in a normal text channel.")
+    return f"\n\n{line}", None
+
+
 class PaydayOverride(MixinMeta):
     def take_payday(self) -> None:
         """Has the payday command run our version, and keeps the one it replaces to put back when we unload"""
@@ -75,6 +88,7 @@ class PaydayOverride(MixinMeta):
                 await cog.config.user(author).next_payday.set(cur_time)
 
                 pos = await bank.get_leaderboard_position(author)
+                spin_line, view = await spin_offer(self.bot, ctx)
                 await ctx.send(
                     _(
                         "{author.mention} Here, take some {currency}. "
@@ -87,8 +101,9 @@ class PaydayOverride(MixinMeta):
                         amount=humanize_number(credit_amount),
                         new_balance=humanize_number(await bank.get_balance(author)),
                         pos=humanize_number(pos) if pos else pos,
-                    ),
-                    view=await spin_view(self.bot, author),
+                    )
+                    + spin_line,
+                    view=view,
                 )
                 payload = PaydayClaimInformation(
                     author, ctx.channel, ctx.message, credit_amount, new_balance, old_balance
@@ -147,6 +162,7 @@ class PaydayOverride(MixinMeta):
 
                 await cog.config.member(author).next_payday.set(next_payday)
                 pos = await bank.get_leaderboard_position(author)
+                spin_line, view = await spin_offer(self.bot, ctx)
                 await ctx.send(
                     _(
                         "{author.mention} Here, take some {currency}. "
@@ -159,8 +175,9 @@ class PaydayOverride(MixinMeta):
                         amount=humanize_number(credit_amount),
                         new_balance=humanize_number(await bank.get_balance(author)),
                         pos=humanize_number(pos) if pos else pos,
-                    ),
-                    view=await spin_view(self.bot, author),
+                    )
+                    + spin_line,
+                    view=view,
                 )
                 payload = PaydayClaimInformation(
                     author, ctx.channel, ctx.message, credit_amount, new_balance, old_balance
