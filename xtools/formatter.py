@@ -10,6 +10,9 @@ import pytz
 import tabulate
 from redbot.core.utils.chat_formatting import box, humanize_timedelta, pagify
 
+# Characters of one recent activity, so that all of them fit one embed (Discord takes 6000 in all)
+ACTIVITY_LIMIT = 700
+
 
 # Check if an object is None
 def check(data):
@@ -99,6 +102,12 @@ def profile(data):
     return gt, xuid, bio, location, gs, pfp, tenure, tier, rep
 
 
+# Discord takes 1024 characters in a field, so a longer text goes into several
+def add_text(embed: discord.Embed, name: str, text: str, inline: bool = True) -> None:
+    for number, part in enumerate(pagify(text, page_length=1024)):
+        embed.add_field(name=f"{name} (continued)" if number else name, value=part, inline=inline)
+
+
 # Format profile embed
 def profile_embed(data) -> discord.Embed:
     gt, xuid, bio, location, gs, pfp, tenure, tier, rep = profile(data)
@@ -162,13 +171,15 @@ def profile_embed(data) -> discord.Embed:
         gamelist = ""
         for game in presence["devices"][0]["titles"]:
             gamelist += f"{game['name']}\n"
-        embed.add_field(name="Active Now", value=f"{gamelist}on {device}")
+        add_text(embed, "Active Now", f"{gamelist}on {device}")
 
     # Format activity field
     activitylist = ""
     for activity in data["activity"]:
         desc = activity["description"]
         desc = desc[:1].upper() + desc[1:]
+        if len(desc) > ACTIVITY_LIMIT:
+            desc = desc[: ACTIVITY_LIMIT - 3] + "..."
         time = fix_timestamp(activity["date"])
         diff = current_time - time
         tstring = humanize_timedelta(seconds=diff.total_seconds())
@@ -176,7 +187,7 @@ def profile_embed(data) -> discord.Embed:
         activitylist += f"{desc} - {event}\n"
     if activitylist == "":
         activitylist = "`¯\\_(ツ)_/¯`"
-    embed.add_field(name="Recent Activity", value=activitylist, inline=False)
+    add_text(embed, "Recent Activity", activitylist, inline=False)
 
     if bio != "":
         embed.add_field(name="Bio", value=box(bio), inline=False)
