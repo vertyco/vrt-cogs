@@ -9,7 +9,13 @@ from redbot.core import commands
 from redbot.core.i18n import Translator
 
 from ..abc import MixinMeta
-from ..common.discord_api import CANT_OPEN_HERE, LAUNCH_COMMAND, activities_enabled, launch_activity
+from ..common.discord_api import (
+    CANT_OPEN_HERE,
+    LAUNCH_COMMAND,
+    WRONG_CHANNEL,
+    activities_enabled,
+    launch_activity,
+)
 from ..common.games import Game
 from ..common.sessions import NOTE_TTL, ActivityContext
 from ..views.launch import (
@@ -103,11 +109,13 @@ class UserCommands(MixinMeta):
         try:
             instance_id = await launch_activity(self.bot, interaction)
         except discord.HTTPException as e:
+            kind = interaction.channel.type if interaction.channel is not None else "unknown"
+            where = f"{interaction.guild_id}, channel {interaction.channel_id} (type: {kind})"
             if e.code == CANT_OPEN_HERE:
                 # The player's device, not a fault of the bot
-                log.info("Activity launch refused in %s: the player's Discord app can't open it", interaction.guild_id)
+                log.info("Activity launch refused in %s: the player's Discord app can't open it", where)
             else:
-                log.error("Activity launch failed in %s", interaction.guild_id, exc_info=e)
+                log.error("Activity launch failed in %s", where, exc_info=e)
             if key is not None:
                 # Otherwise the game would open by itself the next time this player opens the menu
                 self.launches.forget_user(interaction.user.id)
@@ -133,6 +141,8 @@ class UserCommands(MixinMeta):
             text = _(
                 "Your Discord app can't open this. Try it in Discord on a PC, or on a phone with the newest Discord app."
             )
+        elif code == WRONG_CHANNEL:
+            text = _("Games can't open in this kind of channel. Open it in a normal text channel instead.")
         else:
             text = _("That didn't open. Please try again in a moment.")
         if await self.send_refusal(interaction, text):

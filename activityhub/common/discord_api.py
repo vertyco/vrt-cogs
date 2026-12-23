@@ -20,6 +20,9 @@ ME_URL = f"{API_BASE}/users/@me"
 LAUNCH_ACTIVITY = 12
 # Discord's error code for "Activities cannot be launched on user's current client platform"
 CANT_OPEN_HERE = 50230
+# And for "Cannot execute action on this channel type", which a press in a private thread gets. Discord's docs don't
+# list the channel types an Activity opens in
+WRONG_CHANNEL = 50024
 # Command type 4 is the app's Entry Point: what Discord runs when someone starts the Activity from the app launcher,
 # in a voice channel, text channel or DM.
 # Handler 2 means Discord launches the Activity itself, without asking the bot

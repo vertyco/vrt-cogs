@@ -46,6 +46,7 @@ def interaction(in_guild=True):
         guild=SimpleNamespace(id=GUILD_ID) if in_guild else None,
         guild_id=GUILD_ID if in_guild else None,
         channel_id=77,
+        channel=None,
         response=FakeResponse(),
     )
 
@@ -220,6 +221,7 @@ async def test_a_servers_only_game_wont_launch_outside_the_bots_servers(tmp_path
 # ---------- What the player is told when Discord refuses the launch ----------
 
 DEVICE_LINE = "Your Discord app can't open this. Try it in Discord on a PC, or on a phone with the newest Discord app."
+CHANNEL_LINE = "Games can't open in this kind of channel. Open it in a normal text channel instead."
 GENERAL_LINE = "That didn't open. Please try again in a moment."
 
 
@@ -241,6 +243,7 @@ def refused_press(channel, void=True, user_id=MEMBER_ID, in_guild=True):
 def text_channel(channel_id=77):
     channel = MagicMock(spec=discord.TextChannel)
     channel.id = channel_id
+    channel.type = discord.ChannelType.text
     channel.send = AsyncMock()
     return channel
 
@@ -258,7 +261,13 @@ def refuse(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "code, status, line",
-    [(50230, 403, DEVICE_LINE), (50001, 403, GENERAL_LINE), (0, 503, GENERAL_LINE), (10062, 404, GENERAL_LINE)],
+    [
+        (50230, 403, DEVICE_LINE),
+        (50024, 400, CHANNEL_LINE),
+        (50001, 403, GENERAL_LINE),
+        (0, 503, GENERAL_LINE),
+        (10062, 404, GENERAL_LINE),
+    ],
 )
 async def test_a_refusal_is_explained_in_the_channel(cog, discord_calls, refuse, code, status, line):
     refuse(code, status)
@@ -340,7 +349,7 @@ async def test_no_permission_to_write_only_logs(cog, discord_calls, refuse, capl
     assert await cog.launch(refused_press(channel), "demo") is False
     channel.send.assert_awaited_once()
     assert [record.getMessage() for record in caplog.records if record.levelno >= logging.INFO] == [
-        f"Activity launch failed in {GUILD_ID}"
+        f"Activity launch failed in {GUILD_ID}, channel 77 (type: text)"
     ]
     # No line stands, so the next press may try again
     channel.send.side_effect = None
@@ -352,7 +361,7 @@ async def test_no_permission_to_write_only_logs(cog, discord_calls, refuse, capl
 async def test_a_dm_gets_no_line_in_the_channel(cog, discord_calls, refuse):
     refuse(50230, 403)
     dm = MagicMock(spec=discord.DMChannel)
-    dm.id, dm.send = 79, AsyncMock()
+    dm.id, dm.type, dm.send = 79, discord.ChannelType.private, AsyncMock()
     inter = refused_press(dm, in_guild=False)
     assert await cog.launch(inter, "demo") is False
     inter.response.send_message.assert_awaited_once()
@@ -365,3 +374,18 @@ async def test_a_missing_channel_doesnt_crash(cog, discord_calls, refuse):
     inter = refused_press(None)
     assert await cog.launch(inter, "demo") is False
     inter.response.send_message.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code, status, start", [(50024, 400, "failed"), (50230, 403, "refused")])
+async def test_the_log_names_the_channel_and_its_type(cog, discord_calls, refuse, caplog, code, status, start):
+    caplog.set_level(logging.INFO, logger="red.vrt.activityhub")
+    refuse(code, status)
+    thread = MagicMock(spec=discord.Thread)
+    thread.id, thread.type, thread.send = 80, discord.ChannelType.public_thread, AsyncMock()
+    await cog.launch(refused_press(thread), "demo")
+    await cog.launch(refused_press(None), "demo")
+    first, second = [record.getMessage() for record in caplog.records]
+    assert first.startswith(f"Activity launch {start} in {GUILD_ID}, channel 80 (type: public_thread)")
+    assert second.startswith(f"Activity launch {start} in {GUILD_ID}, channel None (type: unknown)")
+    thread.send.assert_awaited_once()
