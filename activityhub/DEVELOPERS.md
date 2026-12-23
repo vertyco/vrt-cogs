@@ -1584,7 +1584,7 @@ A hybrid command shows up as a slash command once the bot owner runs `[p]slash e
 
 - **Don't reply to the interaction before `launch`.** No `defer()`, no `send_message()`. Discord only accepts the launch as the first reply, so `launch` raises `RuntimeError` when the interaction already has one.
 - **`launch` takes the `discord.Interaction`,** or a hybrid command's `ctx` when it ran as a slash command. A text command has no interaction, so `launch` raises `TypeError` for it: post the button instead, like the example does.
-- **`launch` handles the problems itself.** It replies privately (only the player sees it) when Activities aren't turned on for the bot, when your game isn't loaded, or when it's turned off in that server or by the bot owner.
+- **`launch` handles the problems itself.** It replies privately (only the player sees it) when Activities aren't turned on for the bot, when your game isn't loaded, or when it's turned off in that server or by the bot owner. When Discord itself refuses the launch, for example on a device that can't open Activities, it tells the player that too (ActivityHub 0.21.0 or later): privately if Discord still takes a reply, or else with a line in the channel that deletes itself after a minute. Don't send your own message when it returns `False`, or the player gets two.
 - **It returns `True` when the Activity opened,** and `False` when it was refused or Discord failed.
 - **A button must use `timeout=None` and a fixed `custom_id`, and be added back with `bot.add_view`,** to keep working after 3 minutes and after restarts.
 

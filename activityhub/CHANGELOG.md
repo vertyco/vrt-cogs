@@ -1,5 +1,12 @@
 # ActivityHub Changelog
 
+## 0.21.0
+
+- When Discord refuses to open the Activity from a button or slash command, the player is now told in one short line. On a device that can't open Activities, it says to try Discord on a PC or a phone with the newest app. Any other refusal says to try again in a moment. Before, they only saw Discord's own "This interaction failed".
+- The line is a private reply when Discord still takes one. Otherwise it goes in the channel, mentioning only that player. It deletes itself after a minute, and pressing again meanwhile doesn't post another. In a DM, or a channel the bot can't write in, there may be no line.
+- A device that can't open Activities is now one info line in the bot log, with no traceback. Other failed launches are logged as errors, as before.
+- This covers every button and command that opens the Activity through `hub.launch()`, so games don't have to change anything.
+
 ## 0.20.4
 
 - On phones the menu's background loop now starts with the first tap anywhere. Before, a tap that pressed nothing didn't count, and on an iPhone the loop could stay off.

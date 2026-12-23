@@ -1,5 +1,7 @@
+import asyncio
 import logging
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands as dpy_commands
@@ -7,9 +9,9 @@ from redbot.core import commands
 from redbot.core.i18n import Translator
 
 from ..abc import MixinMeta
-from ..common.discord_api import LAUNCH_COMMAND, activities_enabled, launch_activity
+from ..common.discord_api import CANT_OPEN_HERE, LAUNCH_COMMAND, activities_enabled, launch_activity
 from ..common.games import Game
-from ..common.sessions import ActivityContext
+from ..common.sessions import NOTE_TTL, ActivityContext
 from ..views.launch import (
     STYLES,
     LaunchButton,
@@ -27,6 +29,8 @@ log = logging.getLogger("red.vrt.activityhub.commands")
 _ = Translator("ActivityHub", __file__)
 
 
+# What sending a message can raise when Discord refuses it or can't be reached
+SEND_ERRORS = (discord.DiscordException, aiohttp.ClientError, asyncio.TimeoutError)
 # Phones type curly quotes
 QUOTES = {'"': '"', "'": "'", "“": "”", "‘": "’"}
 
@@ -71,7 +75,8 @@ class UserCommands(MixinMeta):
 
         With a game key, the Activity opens that game instead of the menu. Game cogs call this.
         Takes the discord.Interaction, or a hybrid command's ctx when it ran as a slash command.
-        Returns True when the Activity opened, and False when it was refused or Discord failed.
+        Returns True when the Activity opened, and False when it was refused or Discord failed. The hub tells the
+        player why itself, so callers have nothing to add.
         """
         if isinstance(interaction, dpy_commands.Context):
             if interaction.interaction is None:
@@ -87,7 +92,7 @@ class UserCommands(MixinMeta):
                 "hub.launch() must be the first reply to this interaction. "
                 "Remove the defer() or send_message() before it."
             )
-        # Discord voids the interaction when a launch is refused, so everything is checked first
+        # A refused launch can leave the interaction void, so everything the hub can check comes first
         if not await activities_enabled(self.bot):
             await interaction.response.send_message(
                 _("Activities can't open yet. The bot owner needs to turn them on for this bot."), ephemeral=True
@@ -98,16 +103,66 @@ class UserCommands(MixinMeta):
         try:
             instance_id = await launch_activity(self.bot, interaction)
         except discord.HTTPException as e:
-            log.error("Activity launch failed in %s", interaction.guild_id, exc_info=e)
+            if e.code == CANT_OPEN_HERE:
+                # The player's device, not a fault of the bot
+                log.info("Activity launch refused in %s: the player's Discord app can't open it", interaction.guild_id)
+            else:
+                log.error("Activity launch failed in %s", interaction.guild_id, exc_info=e)
             if key is not None:
                 # Otherwise the game would open by itself the next time this player opens the menu
                 self.launches.forget_user(interaction.user.id)
+            await self.explain_refusal(interaction, e.code)
             return False
         # A presser the game hides from keeps the launch without a window, so their page shows the menu during the login
         game = self.registry.games.get(key) if key is not None else None
         if game is not None and await game.visible_to(self.launch_context(interaction, instance_id)):
             self.launches.opened(interaction.user.id, instance_id)
         return True
+
+    async def explain_refusal(self, interaction: discord.Interaction, code: int) -> None:
+        """
+        Tell the player in one short line why the Activity didn't open. Never raises.
+
+        Discord doesn't document whether an interaction can still be answered after a refused launch, so a private
+        reply is tried first. When that fails too, the line goes in the channel, mentioning only the player. Either
+        one deletes itself, and a player gets no second line in a channel while the first still stands.
+        """
+        if not self.launches.start_note(interaction.channel_id, interaction.user.id):
+            return
+        if code == CANT_OPEN_HERE:
+            text = _(
+                "Your Discord app can't open this. Try it in Discord on a PC, or on a phone with the newest Discord app."
+            )
+        else:
+            text = _("That didn't open. Please try again in a moment.")
+        if await self.send_refusal(interaction, text):
+            # Counted again from now, since sending can take a while
+            self.launches.note_sent(interaction.channel_id, interaction.user.id)
+        else:
+            self.launches.drop_note(interaction.channel_id, interaction.user.id)
+
+    async def send_refusal(self, interaction: discord.Interaction, text: str) -> bool:
+        """Whether the line reached the player, as a private reply or else in the channel"""
+        try:
+            await interaction.response.send_message(text, ephemeral=True, delete_after=NOTE_TTL)
+            return True
+        except SEND_ERRORS as e:
+            log.debug("The interaction can't be answered after its refused launch: %r", e)
+        channel = interaction.channel
+        if interaction.guild_id is None or not isinstance(channel, discord.abc.Messageable):
+            return False
+        try:
+            await channel.send(
+                f"{interaction.user.mention} {text}",
+                allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=False, users=[interaction.user], replied_user=False
+                ),
+                delete_after=NOTE_TTL,
+            )
+            return True
+        except SEND_ERRORS as e:
+            log.debug("Couldn't post in %s why a launch was refused: %r", interaction.channel_id, e)
+        return False
 
     def launch_context(self, interaction: discord.Interaction, instance_id: str | None) -> ActivityContext:
         """

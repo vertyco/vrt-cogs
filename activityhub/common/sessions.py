@@ -7,6 +7,8 @@ import discord
 
 SESSION_TTL = 12 * 3600
 LAUNCH_TTL = 120
+# How long the line telling a player why the Activity didn't open stays up
+NOTE_TTL = 60
 
 
 @dataclass
@@ -113,6 +115,8 @@ class LaunchMemory:
     def __init__(self, clock: t.Callable[[], float] = time.monotonic):
         self.clock = clock
         self.wanted: dict[int, Launch] = {}
+        # When a (channel id, user id) was last told why the Activity didn't open
+        self.notes: dict[tuple[int | None, int], float] = {}
 
     def remember(self, user_id: int, key: str) -> None:
         self.wanted[user_id] = Launch(key, self.clock())
@@ -143,3 +147,21 @@ class LaunchMemory:
 
     def forget_user(self, user_id: int) -> None:
         self.wanted.pop(user_id, None)
+
+    def start_note(self, channel_id: int | None, user_id: int) -> bool:
+        """
+        Whether to tell the player why the Activity didn't open, or False while an earlier line still stands in this
+        channel. Counts from here, before the line is sent, so quick presses can't each send one
+        """
+        now = self.clock()
+        self.notes = {k: at for k, at in self.notes.items() if now - at < NOTE_TTL}
+        if (channel_id, user_id) in self.notes:
+            return False
+        self.notes[(channel_id, user_id)] = now
+        return True
+
+    def note_sent(self, channel_id: int | None, user_id: int) -> None:
+        self.notes[(channel_id, user_id)] = self.clock()
+
+    def drop_note(self, channel_id: int | None, user_id: int) -> None:
+        self.notes.pop((channel_id, user_id), None)
