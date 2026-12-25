@@ -577,7 +577,7 @@ async def forwards():
         column_class_name="BigInt",
         column_class=BigInt,
         params={
-            "default": 3600,
+            "default": 90,
             "null": False,
             "primary_key": False,
             "unique": False,
