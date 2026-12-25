@@ -1,5 +1,38 @@
 # ActivityHub Changelog
 
+## 0.22.0
+
+Players can arrange their menu like the home screen of a phone, set more things for themselves, and play in a normal web browser when the bot's owner allows it.
+
+Arranging the menu:
+
+- Players can move games, put them in folders and hide them from their own menu. The way in is the new button with the small squares at the top of the menu, a finger held on a game, or **Arrange your games** in the settings. It works by dragging, with buttons, or from the keyboard. **Undo** takes back one change at a time, and **Reset** goes back to every game from A to Z.
+- Every change saves by itself. Both themes show the same arrangement, in every server and on every device.
+- A hidden game still opens from a launch button or a friend's **Join**.
+- This replaces the **My order** tab. The orders players saved there stay as they are.
+
+New in **My look**, each saved for the player alone:
+
+- **Games volume** turns every game down at once, on top of the game's own volume.
+- **Motion** set to Less calms the menu, and every game that has a calm version.
+- **Menu text size** makes the menu's text larger.
+- **Menu music** turns off the Orb theme's background loop and keeps the other menu sounds.
+
+Playing in a normal web browser, off until the bot's owner turns it on:
+
+- With `[p]activityhub browserplay on`, players open the hub's own address, log in with Discord and play with the same scores, payouts and rules as inside Discord. It needs one more redirect address in the Developer Portal: see step 9 of the setup in the README.
+- `[p]activityhub view`, `check` and `setup` cover it too.
+- Who's here, **Join** and inviting friends only work inside Discord. In a browser a player is alone in their window.
+
+For game developers:
+
+- No game needs a change. A player's **Motion** and **Games volume** reach every game's page before its own scripts run: see "What the player set for every game" in DEVELOPERS.md.
+- For a player in a normal web browser, `hub.discord` is `null`, `ctx.channel` is `None`, and `hub.peopleButton()` returns a button that stays hidden. See section 14 of DEVELOPERS.md.
+
+Fixed:
+
+- A request or a live message with thousands of brackets in each other is refused like any other broken one. Before, the bot answered with an error and wrote a traceback to its log.
+
 ## 0.21.0
 
 - When Discord refuses to open the Activity from a button or slash command, the player is now told in one short line. On a device that can't open Activities, it says to try Discord on a PC or a phone with the newest app. In a kind of channel where Discord opens no Activities, it says to use a normal text channel. Any other refusal says to try again in a moment. Before, they only saw Discord's own "This interaction failed".

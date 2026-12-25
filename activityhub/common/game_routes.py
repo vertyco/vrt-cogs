@@ -54,6 +54,9 @@ HEARTBEAT_SECONDS = 30
 CLOSED_TYPES = (WSMsgType.CLOSE, WSMsgType.CLOSING, WSMsgType.CLOSED, WSMsgType.ERROR)
 # Sec-Fetch-Dest of a request that loads a whole page, which for a game means its frame went to that address
 PAGE_DESTINATIONS = ("iframe", "document")
+# Runs before any of the game's own scripts and lets the menu around the game apply what its player set for every game
+# (comfort.js). A game opened on its own has no menu, and a page of another site around it can't be read
+DRESS_TAG = "<script>try { parent.activityhubHost?.dress(window); } catch (e) { console.debug(e); }</script>"
 # Tells hub.fetch that the hub refused the login, not the game's raw route, so logging in again can fix it
 EXPIRED_HEADER = {"X-ActivityHub": "session-expired"}
 
@@ -84,7 +87,7 @@ async def first_message(ws: web.WebSocketResponse) -> dict:
         return {}
     try:
         data = loads(msg.data)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         log.debug("A live connection's first message isn't JSON: %s", e)
         return {}
     return data if isinstance(data, dict) else {}
@@ -140,7 +143,7 @@ async def deliver(conn: Connection, text: str, handle: t.Callable[[Connection, t
     """Answer the hub's own messages here, and hand everything else to `handle`"""
     try:
         data = loads(text)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         log.debug("Ignored a message that isn't JSON on %s: %s", conn.label, e)
         return
     if data == PONG:
@@ -215,6 +218,8 @@ class GameRoutes:
         reason = await self.turned_off_here(request, game)
         if reason:
             return self.notice(reason, 403)
+        if await self.belongs_in_menu(request):
+            raise web.HTTPFound(f"/?game={game.key}", headers=NO_CACHE)
         try:
             html = (game.web_dir / "index.html").read_text(encoding="utf-8")
             # A big game folder takes a while to fingerprint, so it runs off the bot's worker
@@ -224,7 +229,7 @@ class GameRoutes:
             # The notice page keeps the frame's button back to the menu, which aiohttp's own 500 page wouldn't
             log.error("Couldn't read index.html of %s", game.key, exc_info=e)
             return self.notice(SOMETHING_WRONG, 500)
-        tags = f'<base href="/games/{game.key}/{build}/" />{self.importmap_tag(game)}'
+        tags = f'<base href="/games/{game.key}/{build}/" />{self.importmap_tag(game)}{DRESS_TAG}'
         return web.Response(text=inject_head(html, tags), content_type="text/html", headers=NO_CACHE)
 
     async def turned_off_here(self, request: web.Request, game: Game) -> str | None:
@@ -235,6 +240,14 @@ class GameRoutes:
         if guild_id is not None:
             return await self.server.why_off(guild_id, game.key)
         return TURNED_OFF if await self.server.off_everywhere(game.key) else None
+
+    async def belongs_in_menu(self, request: web.Request) -> bool:
+        """
+        Whether a game's own address was opened in a normal web browser that could log in. The menu page has the
+        login, and opens the game in its frame. Discord's phone apps open pages the same way, but with a frame_id
+        """
+        alone = request.headers.get("Sec-Fetch-Dest") == "document" and "frame_id" not in request.query
+        return alone and bool(await self.hub.config.browser_url())
 
     async def file(self, request: web.Request, game: Game, path: str, build: str) -> web.StreamResponse:
         if request.method not in READ_METHODS:
@@ -348,7 +361,7 @@ class GameRoutes:
         ws = web.WebSocketResponse(max_msg_size=MAX_BODY, autoping=False)
         await ws.prepare(request)
         first = await first_message(ws)
-        ctx = self.server.context_for(session_pass(first))
+        ctx = self.server.context_for(session_pass(first), request)
         if ctx is None:
             await ws.close(code=CLOSE_SESSION, message=b"Session missing or expired")
             return ws

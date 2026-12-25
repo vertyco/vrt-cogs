@@ -66,7 +66,7 @@ declare module "activityhub" {
 
   export interface Hub {
     readonly offline: boolean;
-    /** "desktop" (Discord's computer app or a browser) or "mobile" (its phone and tablet app). null in the preview. */
+    /** "desktop" (Discord's computer app or a browser) or "mobile" (its phone and tablet app, or a touch screen). null in the preview. */
     readonly platform: "desktop" | "mobile" | null;
     readonly player: HubPlayer | null;
     /** Discord's Embedded App SDK object, or null outside Discord. */

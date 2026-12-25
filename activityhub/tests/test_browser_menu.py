@@ -22,6 +22,7 @@ from activityhub.tests.browser import (
 )
 from activityhub.tests.fakes import (
     ADMIN_ID,
+    DEMO_INDEX,
     GUILD_ID,
     MANAGER_ID,
     MEMBER_ID,
@@ -202,7 +203,7 @@ def test_in_discord_header_and_member_tabs(driver, live):
     assert not driver.find_element(By.ID, "notice").is_displayed()
     open_settings(driver)
     tabs = [tab.text for tab in driver.find_elements(By.CSS_SELECTOR, "#tabs .tab")]
-    assert tabs == ["My look", "My order"]
+    assert tabs == ["My look"]
     assert driver.find_element(By.ID, "hub-version").text == f"ActivityHub {ActivityHub.__version__}"
 
 
@@ -253,85 +254,21 @@ def test_reset_is_staged_until_saved(driver, live):
     assert live.hub.config.users[MEMBER_ID]["look"] == {"layout": "list"}
 
 
-def test_order_with_the_arrow_buttons(driver, live):
-    live.hub.config.globals["look"] = {"theme": "standard"}
+def test_a_save_leaves_what_the_players_other_device_saved_meanwhile(driver, live):
     open_menu(driver, live, DISCORD_QUERY)
-    open_settings(driver)
-    pick_tab(driver, "order")
-    driver.find_element(By.CSS_SELECTOR, '.order-row[data-key="second"] [data-move="down"]').click()
+    saved = live.hub.config.user_from_id(MEMBER_ID).data
+    # This page has been open since before their phone saved these
+    saved.update(look={"motion": "less", "gameVolume": 20}, order=["demo", "second"], hidden=["demo"])
+    open_orb_settings(driver)
+    Select(driver.find_element(By.ID, "field-details")).select_by_value("false")
     save(driver)
-    assert live.hub.config.users[MEMBER_ID]["order"] == ["demo", "second"]
-    driver.find_element(By.ID, "close").click()
-    assert driver.execute_script(f"return {CARDS}") == ["demo", "second"]
-
-
-def test_reset_order_saves_alphabetical(driver, live):
-    live.hub.config.globals["look"] = {"theme": "standard"}
-    live.hub.config.user_from_id(MEMBER_ID).data["order"] = ["demo", "second"]
-    open_menu(driver, live, DISCORD_QUERY)
-    assert driver.execute_script(f"return {CARDS}") == ["demo", "second"]
-    open_settings(driver)
-    pick_tab(driver, "order")
+    assert saved["look"] == {"motion": "less", "gameVolume": 20, "details": False}
+    assert saved["order"] == ["demo", "second"] and saved["hidden"] == ["demo"]
+    # Reset clears them all, those this page never heard of too
+    saved["look"]["music"] = False
     driver.find_element(By.ID, "reset").click()
     save(driver)
-    assert live.hub.config.users[MEMBER_ID]["order"] == []
-    driver.find_element(By.ID, "close").click()
-    assert driver.execute_script(f"return {CARDS}") == ["second", "demo"]
-
-
-ORDER_ROWS = "[...document.querySelectorAll('.order-row')].map((row) => row.dataset.key)"
-# How far apart the order list's rows are
-ORDER_STEP = "const rows = document.querySelectorAll('.order-row'); return rows[1].offsetTop - rows[0].offsetTop;"
-# Where a row has slid to while another is dragged past it
-ROW_SLID = "return document.querySelector('.order-row[data-key=\"{}\"]').style.transform"
-
-
-def grip_middle(driver, key):
-    box = driver.find_element(By.CSS_SELECTOR, f'.order-row[data-key="{key}"] .handle').rect
-    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-
-
-def test_dragging_a_row_by_its_grip_moves_it_and_the_row_it_passes_steps_aside(driver, live):
-    live.hub.config.globals["look"] = {"theme": "standard"}
-    open_menu(driver, live, DISCORD_QUERY)
-    open_settings(driver)
-    pick_tab(driver, "order")
-    step = driver.execute_script(ORDER_STEP)
-    grip = driver.find_element(By.CSS_SELECTOR, '.order-row[data-key="second"] .handle')
-    ActionChains(driver).move_to_element(grip).click_and_hold().move_by_offset(0, step).perform()
-    # Still held: the row below has stepped up into the dragged row's place
-    assert driver.execute_script(ROW_SLID.format("demo")) == f"translateY(-{step}px)"
-    assert driver.execute_script(f"return {ORDER_ROWS}") == ["second", "demo"]
-    ActionChains(driver).release().perform()
-    assert driver.execute_script(f"return {ORDER_ROWS}") == ["demo", "second"]
-    assert driver.execute_script(f"return {CARDS}") == ["demo", "second"]
-    save(driver)
-    assert live.hub.config.users[MEMBER_ID]["order"] == ["demo", "second"]
-
-
-def test_a_finger_drags_a_row_by_its_grip_and_a_cancelled_drag_moves_nothing(driver, live):
-    live.hub.config.globals["look"] = {"theme": "standard"}
-    touch_device(driver, 375, 740)
-    try:
-        open_menu(driver, live, PHONE_QUERY)
-        driver.execute_script("document.getElementById('gear').click()")
-        wait_for(driver, "getComputedStyle(document.getElementById('panel')).transform === 'none'")
-        driver.execute_script("document.querySelector('#tabs .tab[data-tab=\"order\"]').click()")
-        step = driver.execute_script(ORDER_STEP)
-        x, y = grip_middle(driver, "second")
-        # Discord taking the screen mid-drag cancels the touch, and every row goes back
-        hold_drag(driver, (x, y), (x, y + step))
-        assert driver.execute_script(ROW_SLID.format("demo")) == f"translateY(-{step}px)"
-        touch(driver, "touchCancel")
-        assert driver.execute_script(ROW_SLID.format("demo")) == ""
-        assert driver.execute_script(f"return {ORDER_ROWS}") == ["second", "demo"]
-        # The grip takes the drag itself, so the list never scrolls under the finger and the drag lands
-        x, y = grip_middle(driver, "second")
-        hold_drag(driver, (x, y), (x, y + step))
-        touch(driver, "touchEnd")
-        assert driver.execute_script(f"return {ORDER_ROWS}") == ["demo", "second"]
-    finally:
-        plain_device(driver)
+    assert saved["look"] == {}
 
 
 def test_server_tab_turns_a_game_off(driver, live):
@@ -382,7 +319,7 @@ def test_every_settings_tab_shows_without_scrolling(driver, live, theme, width):
         open_menu(driver, live, DISCORD_QUERY)
         driver.execute_script("document.getElementById('gear').click()")
         wait_for(driver, "getComputedStyle(document.getElementById('panel')).transform === 'none'")
-        assert len(driver.find_elements(By.CSS_SELECTOR, "#tabs .tab")) == 5
+        assert len(driver.find_elements(By.CSS_SELECTOR, "#tabs .tab")) == 4
         assert driver.execute_script(TABS_CUT_OFF) == []
         assert driver.execute_script(VERSION_CROWDED) is False
     finally:
@@ -1527,7 +1464,11 @@ def test_orb_settings_pill_and_theme_fields(driver, live):
         "field-details",
         "field-sounds",
         "field-volume",
+        "field-music",
         "field-fps",
+        "field-gameVolume",
+        "field-motion",
+        "field-text",
     ]
     Select(driver.find_element(By.ID, "field-theme")).select_by_value("standard")
     assert driver.execute_script("return document.body.dataset.theme") == "standard"
@@ -1539,6 +1480,9 @@ def test_orb_settings_pill_and_theme_fields(driver, live):
         "field-background",
         "field-details",
         "field-fps",
+        "field-gameVolume",
+        "field-motion",
+        "field-text",
     ]
     save(driver)
     assert live.hub.config.users[MEMBER_ID]["look"] == {"theme": "standard"}
@@ -1677,6 +1621,160 @@ def test_every_settings_control_can_be_pressed_on_a_phone(driver, live, width, h
         assert driver.find_element(By.ID, "field-volume").rect["height"] >= 44
     finally:
         plain_device(driver)
+
+
+# A game with a rule and a question about reduced motion, and a sound on its way to the speakers
+COMFORT_CSS = "p { color: rgb(1, 2, 3); } @media (prefers-reduced-motion: reduce) { p { color: rgb(4, 5, 6); } }"
+COMFORT_JS = """
+const ctx = new AudioContext();
+const source = new ConstantSourceNode(ctx);
+window.demo = {
+  calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  chained: source.connect(ctx.destination) === ctx.destination,
+};
+source.disconnect(ctx.destination);
+"""
+# The volume of the last node before a page's speakers, as [node, gain], for every connection the page makes
+SPEAKER_SPY = """
+window.toSpeakers = [];
+const realConnect = AudioNode.prototype.connect;
+AudioNode.prototype.connect = function (to, ...rest) {
+  if (to instanceof AudioDestinationNode) {
+    window.toSpeakers.push([this.constructor.name, this.gain?.value ?? null]);
+  }
+  return realConnect.call(this, to, ...rest);
+};
+"""
+
+
+@pytest.fixture
+def comfort_game(driver, live):
+    """Opens the demo game as a page that shows what it got of the player's comfort settings"""
+    web = live.hub.registry.games["demo"].web_dir
+    (web / "style.css").write_text(COMFORT_CSS, encoding="utf-8")
+    (web / "game.js").write_text(COMFORT_JS, encoding="utf-8")
+    styled = DEMO_INDEX.replace("<title>", '<link rel="stylesheet" href="style.css" /><title>')
+    (web / "index.html").write_text(styled, encoding="utf-8")
+    script = driver.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": SPEAKER_SPY})
+
+    def got():
+        wait_for(driver, "document.body.classList.contains('playing')")
+        frame = "document.getElementById('game-frame').contentWindow"
+        color = f"{frame}.getComputedStyle({frame}.document.querySelector('p')).color"
+        return driver.execute_script(f"return {{ ...{frame}.demo, color: {color}, speakers: {frame}.toSpeakers }}")
+
+    yield got
+    driver.execute_cdp_cmd("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script["identifier"]})
+
+
+PLAIN_GAME = {"calm": False, "chained": True, "color": "rgb(1, 2, 3)", "speakers": [["ConstantSourceNode", None]]}
+CALM_GAME = {"calm": True, "chained": True, "color": "rgb(4, 5, 6)", "speakers": [["GainNode", 0.25]]}
+
+
+def test_a_game_gets_less_motion_and_the_games_volume(driver, live, comfort_game):
+    live.hub.config.globals["look"] = {"theme": "standard"}
+    open_menu(driver, live, DISCORD_QUERY)
+    driver.find_element(By.CSS_SELECTOR, '.card[data-key="demo"]').click()
+    # A player who set nothing gets the page as its author made it
+    assert comfort_game() == PLAIN_GAME
+    driver.execute_script("window.activityhubHost.closeGame()")
+    open_settings(driver)
+    Select(driver.find_element(By.ID, "field-motion")).select_by_value("less")
+    driver.execute_script("document.getElementById('field-gameVolume').value = 50")
+    driver.execute_script("document.getElementById('field-gameVolume').dispatchEvent(new Event('input'))")
+    save(driver)
+    assert saved_look(live) == {"motion": "less", "gameVolume": 50}
+    driver.find_element(By.ID, "close").click()
+    driver.execute_script("document.querySelector('.card[data-key=\"demo\"]').click()")
+    assert comfort_game() == CALM_GAME
+
+
+def test_a_game_that_asks_before_its_frame_has_a_size_hears_less_motion(driver, live):
+    # A frame has no width until the page around it is laid out, and a game's first script can run before that
+    live.hub.config.user_from_id(MEMBER_ID).data["look"] = {"motion": "less"}
+    open_menu(driver, live, DISCORD_QUERY)
+    answers = driver.execute_script("""
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "width: 0; height: 0; border: 0";
+        document.body.append(frame);
+        window.activityhubHost.dress(frame.contentWindow);
+        return ["reduce", "no-preference"].map(
+          (value) => frame.contentWindow.matchMedia(`(prefers-reduced-motion: ${value})`).matches
+        );
+    """)
+    assert answers == [True, False]
+
+
+def test_a_game_opened_before_the_volume_save_is_through_is_as_loud_as_asked(driver, live, comfort_game):
+    live.hub.config.globals["look"] = {"theme": "standard"}
+    open_menu(driver, live, DISCORD_QUERY)
+    open_settings(driver)
+    # A slow connection: the save is still on its way when the game opens
+    driver.execute_script("""
+        const real = window.fetch;
+        window.fetch = (...args) =>
+          String(args[0]).includes("/hub/api/settings") ? new Promise((done) => (window.letGo = () => done(real(...args)))) : real(...args);
+        const slider = document.getElementById("field-gameVolume");
+        slider.value = 50;
+        ["input", "change"].forEach((type) => slider.dispatchEvent(new Event(type)));
+        document.getElementById("close").click();
+        document.querySelector('.card[data-key="demo"]').click();
+    """)
+    assert comfort_game()["speakers"] == [["GainNode", 0.25]]
+    wait_for(driver, "typeof window.letGo === 'function'")
+    driver.execute_script("window.letGo()")
+    wait_for_saved(driver, live, {"gameVolume": 50})
+
+
+def test_a_game_opened_during_the_login_on_a_new_device_gets_them_too(driver, live, comfort_game):
+    live.hub.config.user_from_id(MEMBER_ID).data["look"] = {"motion": "less", "gameVolume": 50}
+    driver.execute_script("localStorage.clear()")
+    live.hub.launches.remember(MEMBER_ID, "demo")
+    live.hub.launches.opened(MEMBER_ID, "i-1")
+    driver.get(f"{live.url}/{DISCORD_QUERY}&silent=1")
+    # Loaded before the page knows who is playing, so it is opened again once the login says
+    wait_for(driver, "document.getElementById('game-frame')?.contentWindow.demo?.calm === false")
+    driver.execute_script("window.answerDiscord()")
+    assert comfort_game() == CALM_GAME
+
+
+def test_less_motion_holds_the_menu_still_until_it_is_turned_off(driver, live):
+    open_menu(driver, live, DISCORD_QUERY)
+    endless = "document.getAnimations().filter((a) => a.effect.getComputedTiming().endTime === Infinity).length"
+    assert driver.execute_script(f"return {endless}") > 0
+    open_orb_settings(driver)
+    motion = Select(driver.find_element(By.ID, "field-motion"))
+    motion.select_by_value("less")
+    assert driver.execute_script(f"return {endless}") == 0
+    motion.select_by_value("device")
+    assert driver.execute_script(f"return {endless}") > 0
+
+
+def test_a_larger_text_size_scales_the_menus_text(driver, live):
+    open_menu(driver, live, DISCORD_QUERY)
+    size = "parseFloat(getComputedStyle(document.querySelector(css)).fontSize)"
+    sizes = f"['.screen-name', '.pill .name', '#who-name'].map((css) => {size})"
+    normal = driver.execute_script(f"return {sizes}")
+    open_orb_settings(driver)
+    Select(driver.find_element(By.ID, "field-text")).select_by_value("larger")
+    assert driver.execute_script(f"return {sizes}") == pytest.approx([size * 1.3 for size in normal], rel=0.02)
+    # Closing without Save puts it back
+    driver.find_element(By.ID, "close").click()
+    assert driver.execute_script(f"return {sizes}") == normal
+
+
+def test_menu_music_turns_off_apart_from_the_other_sounds(driver, live, sound_spy):
+    live.hub.config.user_from_id(MEMBER_ID).data["look"] = {"music": False}
+    open_menu(driver, live, DISCORD_QUERY)
+    press(driver, Keys.ARROW_DOWN)
+    wait_for(driver, f"window.soundLog.includes({MOVE})")
+    # The loop would have started with the first sound
+    time.sleep(0.5)
+    loaded = "performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/sounds/ambient.mp3'))"
+    assert not driver.execute_script(f"return {loaded}")
+    open_orb_settings(driver)
+    Select(driver.find_element(By.ID, "field-music")).select_by_value("true")
+    fetched(driver, "ambient.mp3")
 
 
 def test_orb_select_prompt_opens_the_selected_game(driver, live):

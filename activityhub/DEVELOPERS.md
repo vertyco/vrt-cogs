@@ -63,7 +63,7 @@ You don't need to know anything about Discord Activities, web servers or Discord
 - **`[p]`**: your bot's command prefix, like `!`. `[p]load activityhub` means typing `!load activityhub` on a bot whose prefix is `!`.
 - **Page**: the web page of your game (your `index.html` and the files it loads), running in the player's Discord window.
 - **Window**: everyone who opened the Activity from the same voice channel. They can see each other and play together.
-- **Preview**: the hub's menu opened in a normal web browser, outside Discord. Good for working on how your game looks. Calls to your Python actions don't work there.
+- **Preview**: the hub's menu opened in a normal web browser, outside Discord and without a login. Good for working on how your game looks. Calls to your Python actions don't work there.
 
 There is a full [glossary](#17-glossary) at the end.
 
@@ -217,6 +217,8 @@ In the preview:
 - The menu shows every game, with a "Preview" notice at the top.
 - Your game opens inside the menu, like it would in Discord.
 - `hub.offline` is `true`, so calls to your Python throw an error instead of running. That is how your page can tell it is in the preview.
+
+The bot owner can let players log in at the public address (see [players in a normal web browser](#14-discords-limits)). The preview is then what you see there until you log in.
 
 The address doesn't open? `[p]activityhub view` shows where the web server listens and whether it is running. `[p]activityhub webserver <host> <port>` changes the address.
 
@@ -671,7 +673,7 @@ async def share(self, ctx, data: dict) -> dict:
     return {"shared": True}
 ```
 
-Use `BucketType.user` or `BucketType.member`. `BucketType.channel` needs `ctx.channel`, which is `None` outside a server.
+Use `BucketType.user` or `BucketType.member`. `BucketType.channel` needs `ctx.channel`, which is `None` outside a server and for a player in a normal web browser.
 
 For a stronger check, see how the included games [replay the player's moves](#16-bigger-examples-the-included-games).
 
@@ -917,7 +919,7 @@ Friends who open the Activity land in the menu, not in your game: each of them p
 | `1006` | The connection dropped without a goodbye: the network, a proxy that blocks WebSockets, or your game isn't loaded. | The helper does it by itself, for up to a minute. |
 | `1009` | A message of 1 MB or more. The hub closes the whole connection, and `leave` still runs. | Not until you send less. |
 | `1011` | Your `join` handler raised. | No. |
-| `4001` | The login expired while connecting, and logging in again failed. The hub takes the player back to the menu by itself. | No. |
+| `4001` | The login expired while connecting, and logging in again failed. Or a player in a normal web browser was logged out, or may no longer play in this server. The hub takes the player back to the menu by itself. | No. |
 | `4003` | Your game was turned off in this server, or by the bot owner for every server, or it has `"opens_in": "server"` and the player is outside the bot's servers, or its `"visible"` said no to the player. | No. |
 | `4004` | Your `activityhub_game()` has no `"socket"`. | No. |
 | `4029` | The page sent more than the message limit allows (see below). The bot's log names the player. | No. |
@@ -1608,7 +1610,7 @@ The hub serves every file in your `web_dir`. A few rules keep that working.
 
 - **Prefer `.js` and `.css` files** over code inside the HTML: they cache and debug better. Inline `<script>` isn't blocked, though. The hub's own import map (the small inline script that tells the browser where `"activityhub"` is) is one, so any page that can import `"activityhub"` can run inline code.
 - **Keep `web_dir` to your built page.** Point it at your build output (for example `dist/`), not a project folder with `node_modules`. Every file in it is public and is fingerprinted (checked for changes) each time the game opens, so the bot log warns about a `node_modules` folder or more than 2000 files.
-- **`index.html` should have a `<head>` tag.** The hub puts two tags right after it: a `<base>` tag that points relative paths at your versioned folder, and the import map that tells the browser where `"activityhub"` is. Without a `<head>`, it puts them right after the doctype.
+- **`index.html` should have a `<head>` tag.** The hub puts three tags right after it: a `<base>` tag that points relative paths at your versioned folder, the import map that tells the browser where `"activityhub"` is, and a one-line script that applies [what the player set for every game](#what-the-player-set-for-every-game). Without a `<head>`, it puts them right after the doctype.
 - **Single-page app routers must use memory or hash mode.** A router is a library that switches screens by changing the address, like React Router or Vue Router. Use its memory or hash mode (for example `createMemoryRouter`, `createMemoryHistory` or `createWebHashHistory`). Your page lives at `/games/<key>/`, and a reload of any other path misses. When the game frame does land on an address that isn't a file, it shows "This page isn't part of the game." with a Back button, and the bot log names the address.
 - **Using a bundler** (a tool that packs your code into a few files)? Mark `activityhub` as external (esbuild `--external:activityhub`; Vite `build.rollupOptions.external: ["activityhub"]` plus `base: './'`), output ES modules (JavaScript files that use `import` and `export`), and point `web_dir` at the build output folder.
 - **File types are set for you.** The hub serves `.html`, `.js`, `.mjs`, `.css`, `.json`, `.wasm`, `.svg`, `.woff2` and `.mp3` with the exact type browsers require. Other files get their usual type. Files ending in `.gz` or `.br` are sent compressed: see [engine builds](#14-discords-limits).
@@ -1859,6 +1861,7 @@ Discord runs Activities with some rules of its own. ActivityHub can't change the
 
 - **Desktop only or mobile only.** If your game can't work on one of them (say it needs a keyboard), set `"platforms": ["desktop"]` in `activityhub_game()`. On a phone the menu then dims your card with a "Desktop only" note, and the hub shows a message instead of opening your game, whether the player taps your card, presses Join, or comes from a launch button. Discord only tells the hub "desktop" or "mobile", so there is no way to pick iOS or Android. A game that runs everywhere can read `hub.platform` to adapt, like showing touch buttons on phones.
 - **Servers only.** When a bot owner turns on User Install, people can open the hub in DMs, group DMs and servers your bot isn't in. There `ctx.guild` is `None`: no server bank, no server Config, no members. If your game can't work without its server (Vegas: every table and bet belongs to one), set `"opens_in": "server"` in `activityhub_game()`, with `"requires": "0.13.0"`. Outside the bot's servers the menu then dims your card with a "Servers only" note, and the hub shows a message instead of opening your game, whether the player taps your card, presses Join, or comes from a launch button. Your actions, raw routes and live connection refuse it there too. Leave it out if your game still plays without a server, even with less (no payouts or server leaderboard): that is how the included games work.
+- **Players in a normal web browser.** The bot owner can let players log in at the hub's own address, outside Discord (`[p]activityhub browserplay on`, off by default). Your game needs nothing for it: `hub.player`, `hub.api()`, `hub.fetch()` and `hub.socket()` work as usual, and `ctx.guild` is the server the player picked. What only Discord has is missing: `hub.discord` is `null`, `ctx.channel` is `None`, and `hub.peopleButton()` returns a button that stays hidden. The player is alone in their window, so a game with a `"window"` room starts with only them. `hub.platform` goes by the screen: `"mobile"` for a touch screen, `"desktop"` for a mouse. When their login ends, the hub takes them back to the menu, which asks them to log in again.
 - **Taps wait on iPhones unless you say otherwise.** Your page is a frame inside Discord, and phones ignore a frame's viewport tag. So an iPhone holds every tap for about a third of a second, to see whether a second tap zooms. CSS stops the wait, and only two values do it: `manipulation` (scrolling still works) and `none` (your page takes the finger itself, like a playfield). Put one on the page, and on every box that scrolls (`overflow: auto` or `scroll`), since a scrolling box starts over at the default:
 
   ```css
@@ -1944,6 +1947,14 @@ hub.onLayout(fit);
 - An arrival note ("Ann joined") shows under a people button for 3 seconds. It isn't in `covered`.
 - `hub.layout` and `hub.onLayout()` need ActivityHub 0.17.0 or later. In the browser preview they work the same. A page opened in a tab of its own gets its whole window, with nothing covered.
 
+### What the player set for every game
+
+**In short:** in the menu's settings a player can ask for less motion and turn all games down. The hub (0.22.0 or later) applies both to your page before your scripts run, so your page needs no code for them.
+
+- **Less motion.** The page then answers yes to `prefers-reduced-motion: reduce`, in your CSS (`@media (prefers-reduced-motion: reduce)`) and in your JavaScript (`matchMedia("(prefers-reduced-motion: reduce)").matches`), the same as on a device set to reduce motion. A `media` attribute in your HTML (`<link media>`, `<picture>`) and a stylesheet built in JavaScript (`adoptedStyleSheets`) still answer for the device alone. So give your game a calm version there: no screen shake, no flashes, no big moving backgrounds.
+- **Games volume.** Everything you connect to an `AudioContext`'s `destination` passes the player's volume on its way out. Your own volume sliders work as before, under it. Sound from an `<audio>` or `<video>` element goes around it, one more reason not to use them.
+- A player who set neither gets your page untouched. A page opened in a tab of its own has no menu around it, so neither applies there.
+
 ### Phone heat, the small window and turning sideways
 
 **In short:** Discord tells your page three things about the player's screen: how hot their phone is running, whether the Activity shrank to a small window, and which way the screen is turned. Listen for them with `hub.discord.subscribe()`. They need no setup and no extra permission, and the hub removes your listeners when your game closes.
@@ -2013,7 +2024,7 @@ Your users need ActivityHub too, and Red doesn't install required cogs by itself
 - [ ] If you use a live connection: the page shows when it's reconnecting (`conn.onReconnecting`), `join` sends the full state, and the page says something useful in `conn.onClose`.
 - [ ] Your game sets a status line (`hub.status`), and `hub.busy(true)` while a round is on.
 - [ ] Your game shows the people button (`hub.peopleButton()`, or `"hub_buttons": ["people"]`), and nothing of the hub's covers anything of yours, on a computer and on a phone (`hub.layout`).
-- [ ] If your game makes sound, its sound button opens a small panel with an on/off switch and a volume slider under it for each kind of sound the game has (sound effects, music), saved on each device. The hub's own volume only covers the menu's sounds, and turning the computer down also turns down everyone's voices in Discord. Marble Munch (`marblemunch/web/`) and Vegas (`vegas/web/`) show how.
+- [ ] If your game makes sound, its sound button opens a small panel with an on/off switch and a volume slider under it for each kind of sound the game has (sound effects, music), saved on each device. The player's **Games volume** in the hub turns every game down together, so it can't set your music apart from your sound effects, and turning the computer down also turns down everyone's voices in Discord. Marble Munch (`marblemunch/web/`) and Vegas (`vegas/web/`) show how.
 - [ ] All your game's sound goes through Web Audio (an `AudioContext`, with `decodeAudioData` and a looping buffer source for music), never an `<audio>` or `<video>` element or `new Audio()`. On a phone an element takes over the sound and pauses the player's own music or audiobook. Web Audio keeps a whole song unpacked in memory, so save long music as mono and let go of a song that isn't playing. Sandfall's `sandfall/web/sound.js` shows how.
 - [ ] Your game's sound starts with the first tap on a phone. Browsers keep a page silent until the player touches it, and a finger's `pointerdown` doesn't count, only its `pointerup` and `touchend`. So call your `AudioContext`'s `resume()` on `pointerdown`, `pointerup`, `touchend` and `keydown`. With `pointerdown` alone, the first tap makes no sound, and on an iPhone the game can stay silent. Marble Munch's `marblemunch/web/sound.js` shows how.
 - [ ] `info.json` has an `end_user_data_statement`, and your cog deletes a player's data when Red asks it to (`red_delete_data_for_user`).
@@ -2103,7 +2114,7 @@ Boulder Bash is a cog in the same repo (`boulderbash/`): a remake of Neopets' De
 | **Page** | Your game's web side: `index.html` and the files it loads. |
 | **People button** | The hub's button in your game that opens the people panel. You place it with `hub.peopleButton()`, or ask for a floating one in the top-right corner with `"hub_buttons": ["people"]`. |
 | **People panel** | The hub's list of everyone in the window, grouped by where they are, with Join and Invite buttons. |
-| **Preview** | The menu and your game opened in a normal browser, outside Discord. `hub.offline` is `true` there. |
+| **Preview** | The menu and your game opened in a normal web browser, outside Discord and without a login. `hub.offline` is `true` there. |
 | **Raw route** | A handler that gets `ctx` and the raw web request, and returns any response. Used for uploads and anything actions can't do. |
 | **Room** | Everyone playing your game together, as `conn.room`: one Activity window, unless your game's `room` field makes it the whole server or everyone. Its `broadcast` reaches all of them. |
 | **Scope** | One extra Discord permission the player approves at login, like changing their Discord status. |

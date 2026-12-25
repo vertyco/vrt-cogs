@@ -1,18 +1,22 @@
 import asyncio
 import copy
+import secrets
 from pathlib import Path
 from types import SimpleNamespace
 import typing as t
 
 import discord
 from aiohttp import web
+from yarl import URL
 
 from activityhub.bundled.scores import ScoreBoard
 from redbot.core.errors import BalanceTooHigh
 
+from activityhub.common import discord_api
 from activityhub.common.games import GameRegistry
 from activityhub.common.payouts import Payouts
 from activityhub.common.playlog import PlayLog
+from activityhub.common.server import HubServer
 from activityhub.common.sessions import ActivityContext, LaunchMemory, SessionStore
 from activityhub.main import ActivityHub
 
@@ -48,13 +52,20 @@ class FakeValue:
 
 
 class FakeGroup:
-    def __init__(self, data: dict):
+    def __init__(self, data: dict, lock: asyncio.Lock | None = None):
         self.data = data
+        self.lock = lock
 
     def __getattr__(self, name):
         if name.startswith("__"):
             raise AttributeError(name)
+        return self.get_attr(name)
+
+    def get_attr(self, name):
         return FakeValue(self.data, name)
+
+    def get_lock(self) -> asyncio.Lock:
+        return self.lock
 
     async def all(self):
         return copy.deepcopy(self.data)
@@ -70,6 +81,7 @@ class FakeConfig:
         self.globals = {
             "host": "127.0.0.1",
             "port": 8742,
+            "browser_url": "",
             "look": {},
             "disabled": [],
             "payouts": {},
@@ -77,6 +89,7 @@ class FakeConfig:
         }
         self.guilds: dict[int, dict] = {}
         self.users: dict[int, dict] = {}
+        self.user_locks: dict[int, asyncio.Lock] = {}
         self.members: dict[int, dict[int, dict]] = {}
 
     def __getattr__(self, name):
@@ -92,8 +105,8 @@ class FakeConfig:
         return self.guild_from_id(guild.id)
 
     def user_from_id(self, user_id: int) -> FakeGroup:
-        defaults = {"look": {}, "order": [], "cashed": {}}
-        return FakeGroup(self.users.setdefault(user_id, defaults))
+        defaults = {"look": {}, "order": [], "folders": [], "hidden": [], "cashed": {}}
+        return FakeGroup(self.users.setdefault(user_id, defaults), self.user_locks.setdefault(user_id, asyncio.Lock()))
 
     def user(self, user) -> FakeGroup:
         return self.user_from_id(user.id)
@@ -125,6 +138,10 @@ def fake_member(user: SimpleNamespace, guild: "FakeGuild", manage: bool = False)
         display_avatar=user.display_avatar,
         guild=guild,
         guild_permissions=SimpleNamespace(manage_guild=manage),
+        pending=False,
+        # What discord.py's channel permissions ask a member
+        _roles=[],
+        is_timed_out=lambda: False,
     )
 
 
@@ -135,6 +152,15 @@ class FakeGuild:
         self.icon = None
         self.owner_id = GUILD_OWNER_ID
         self.members: dict[int, SimpleNamespace] = {}
+        # Discord's outages, and the moments after a lost connection
+        self.unavailable = False
+        # One channel, where everyone may use Activities
+        rights = discord.Permissions(view_channel=True, use_embedded_activities=True)
+        self.default_role = SimpleNamespace(permissions=rights)
+        self.channels = [SimpleNamespace(guild=self, _overwrites=[])]
+
+    def get_role(self, role_id: int):
+        return None
 
     def get_member(self, user_id: int):
         return self.members.get(user_id)
@@ -168,8 +194,12 @@ class FakeBot:
         self.admins = {ADMIN_ID}  # members holding Red's admin role
         self.mods = {MOD_ID}  # members holding Red's mod role
         self.tokens = {"client_secret": "secret"}
-        # Discord's app settings: whether User Install is on, and the app's global commands
+        self.ready = True
+        # Red's blocklists: a user id for the bot-wide one, (server id, user id) for a server's own
+        self.blocked: set[int | tuple[int, int]] = set()
+        # Discord's app settings: whether User Install is on, the OAuth2 redirects, and the app's global commands
         self.user_install = False
+        self.redirect_uris: list[str] = []
         self.commands = [{"type": 4, "name": "launch", "integration_types": [0]}]
         self.http = SimpleNamespace(get_global_commands=self.global_commands)
 
@@ -178,13 +208,24 @@ class FakeBot:
             flags=SimpleNamespace(embedded=True),
             guild_integration_config=SimpleNamespace(),
             user_integration_config=SimpleNamespace() if self.user_install else None,
+            redirect_uris=self.redirect_uris,
         )
 
     async def global_commands(self, application_id: int) -> list[dict]:
         return self.commands
 
+    def is_ready(self) -> bool:
+        return self.ready
+
+    async def allowed_by_whitelist_blacklist(self, member) -> bool:
+        return not {member.id, (member.guild.id, member.id)} & self.blocked
+
     def get_user(self, user_id: int):
-        return self.users.get(user_id)
+        user = self.users.get(user_id)
+        if user is not None:
+            # discord.py looks through its servers each time it is asked
+            user.mutual_guilds = [guild for guild in self.guilds.values() if guild.get_member(user_id)]
+        return user
 
     async def fetch_user(self, user_id: int):
         if user_id not in self.users:
@@ -255,7 +296,7 @@ async def no_database() -> None:
 def make_hub() -> SimpleNamespace:
     config = FakeConfig()
     bot = FakeBot()
-    return SimpleNamespace(
+    hub = SimpleNamespace(
         bot=bot,
         config=config,
         registry=GameRegistry(ActivityHub.__version__),
@@ -267,6 +308,83 @@ def make_hub() -> SimpleNamespace:
         opening=None,
         open_playlog=no_database,
     )
+    hub.server = HubServer(hub)
+    return hub
+
+
+AUTHORIZE_PAGE = """<!doctype html>
+<html><head><title>Discord login</title></head>
+<body><p>Activities wants to know who you are.</p><a id="yes" href="{yes}">Authorize</a> <a id="no" href="{no}">Cancel</a>
+</body></html>"""
+
+
+class FakeDiscord:
+    """
+    Discord's login page for browsers and the two requests the bot makes after it, as Discord's OAuth2 docs describe
+    them. A code works once, and only with the redirect address it was made for
+    """
+
+    def __init__(self, *redirects: str):
+        # The redirects listed in the Developer Portal
+        self.redirects = redirects
+        # Who is logged in to Discord in the browser, and who said yes to this bot before
+        self.user_id = MEMBER_ID
+        self.approved: set[int] = set()
+        self.codes: dict[str, tuple[int, str]] = {}
+        self.tokens: dict[str, int] = {}
+        # Every code the bot asked about, and a status to answer them with instead (429 when it asks too often)
+        self.asked: list[str] = []
+        self.trouble: int | None = None
+
+    def make_app(self) -> web.Application:
+        app = web.Application()
+        app.router.add_get("/oauth2/authorize", self.authorize)
+        app.router.add_post("/oauth2/token", self.token)
+        app.router.add_get("/users/@me", self.me)
+        return app
+
+    def answer_for(self, monkeypatch, address: str) -> None:
+        """Make the hub take the server at this address for Discord"""
+        monkeypatch.setattr(discord_api, "AUTHORIZE_URL", f"{address}/oauth2/authorize")
+        monkeypatch.setattr(discord_api, "TOKEN_URL", f"{address}/oauth2/token")
+        monkeypatch.setattr(discord_api, "ME_URL", f"{address}/users/@me")
+
+    def new_code(self, user_id: int, redirect_uri: str) -> str:
+        code = secrets.token_urlsafe(16)
+        self.codes[code] = (user_id, redirect_uri)
+        return code
+
+    async def authorize(self, request: web.Request) -> web.Response:
+        asked = request.query
+        if asked.get("client_id") != str(APP_ID) or asked.get("redirect_uri") not in self.redirects:
+            return web.Response(status=400, text="Invalid OAuth2 redirect_uri")
+        back = URL(asked["redirect_uri"])
+        yes = back.with_query(code=self.new_code(self.user_id, asked["redirect_uri"]), state=asked["state"])
+        no = back.with_query(error="access_denied", state=asked["state"])
+        if asked.get("prompt") == "none" and self.user_id in self.approved:
+            raise web.HTTPFound(yes)
+        return web.Response(text=AUTHORIZE_PAGE.format(yes=yes, no=no), content_type="text/html")
+
+    async def token(self, request: web.Request) -> web.Response:
+        form = await request.post()
+        self.asked.append(form["code"])
+        if self.trouble:
+            return web.json_response({}, status=self.trouble, headers={"Retry-After": "30"})
+        if (form["client_id"], form["client_secret"]) != (str(APP_ID), "secret"):
+            return web.json_response({"error": "invalid_client"}, status=401)
+        user_id, redirect_uri = self.codes.pop(form["code"], (None, None))
+        if user_id is None or form["grant_type"] != "authorization_code" or form.get("redirect_uri") != redirect_uri:
+            return web.json_response({"error": "invalid_grant"}, status=400)
+        access_token = f"discord-{secrets.token_urlsafe(16)}"
+        self.tokens[access_token] = user_id
+        self.approved.add(user_id)
+        return web.json_response({"access_token": access_token, "token_type": "Bearer", "scope": "identify"})
+
+    async def me(self, request: web.Request) -> web.Response:
+        user_id = self.tokens.get(request.headers.get("Authorization", "").removeprefix("Bearer "))
+        if user_id is None:
+            return web.json_response({"message": "401: Unauthorized"}, status=401)
+        return web.json_response({"id": str(user_id)})
 
 
 def context_for(

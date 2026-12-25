@@ -3,6 +3,7 @@ import logging
 import shutil
 import socket
 import threading
+import typing as t
 from pathlib import Path
 
 from aiohttp import web
@@ -167,10 +168,17 @@ def hub_web_copy(tmp_path: Path, index: str | None = None) -> Path:
     return target
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_port(ports: t.Iterable[int] = (0,)) -> int:
+    """The first of these ports nothing listens on. With 0 the machine picks one"""
+    for port in ports:
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError as e:
+                log.debug("Port %s is taken: %s", port, e)
+                continue
+            return sock.getsockname()[1]
+    raise RuntimeError("Every port is taken")
 
 
 def start_chrome():

@@ -1,3 +1,5 @@
+import logging
+import re
 import typing as t
 from urllib.parse import quote
 
@@ -5,13 +7,18 @@ from .files import build_id
 from .games import Game
 from .looks import SettingsError
 
+log = logging.getLogger("red.vrt.activityhub.menu")
 
-def ordered_games(games: t.Iterable[Game], order: list[str]) -> list[Game]:
-    """Games in the player's saved order, then any others alphabetically by name"""
-    by_key = {game.key: game for game in games}
-    first = [by_key.pop(key) for key in order if key in by_key]
-    rest = sorted(by_key.values(), key=lambda game: game.name.casefold())
-    return first + rest
+# The longest name a folder can have. web/home.js keeps the same limit
+FOLDER_NAME_MAX = 30
+FOLDER_ID = re.compile(r"[a-z0-9]{1,16}")
+# Control characters and halves of a cut emoji, which not every database takes
+UNSAVABLE = re.compile("[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+def ordered_games(games: t.Iterable[Game]) -> list[Game]:
+    """Games in the order every menu has until its player arranges it: alphabetically by name"""
+    return sorted(games, key=lambda game: game.name.casefold())
 
 
 def check_keys(value: t.Any) -> list[str]:
@@ -20,24 +27,60 @@ def check_keys(value: t.Any) -> list[str]:
     return list(dict.fromkeys(value))
 
 
-def clean_order(value: t.Any, installed: t.Collection[str]) -> list[str]:
-    """A player's order to save: installed games only, each once"""
-    return [key for key in check_keys(value) if key in installed]
+def check_folders(value: t.Any) -> list[dict]:
+    """A player's folders, each game in one of them at most and none empty, so there are never more folders than games"""
+    if not isinstance(value, list) or not all(isinstance(folder, dict) for folder in value):
+        raise SettingsError("Expected a list of folders.")
+    folders: dict[str, dict] = {}
+    placed: set[str] = set()
+    for folder in value:
+        folder_id, name = folder.get("id"), folder.get("name")
+        if not isinstance(folder_id, str) or not FOLDER_ID.fullmatch(folder_id) or folder_id in folders:
+            raise SettingsError("Every folder needs an id of its own.")
+        if not isinstance(name, str):
+            raise SettingsError("A folder's name must be text.")
+        games = [key for key in check_keys(folder.get("games")) if key not in placed]
+        if games:
+            placed.update(games)
+            name = " ".join(UNSAVABLE.sub(" ", name).split())[:FOLDER_NAME_MAX].rstrip()
+            folders[folder_id] = {"id": folder_id, "name": name or "Folder", "games": games}
+    return list(folders.values())
 
 
-def merge_order(saved: list[str], value: t.Any, installed: t.Collection[str]) -> list[str]:
-    """
-    A player's order to save: the sent keys of installed games, then the saved keys of installed games not sent.
+# How a player arranged their menu: every game they placed, in reading order, the folders some of them are in, and the
+# games they took out of it. web/home.js reads the three together
+HOME = {"order": check_keys, "folders": check_folders, "hidden": check_keys}
 
-    The menu only lists games that are on in the current server, so the positions of games that are off here
-    must survive a save and still apply in other servers. None is the menu's Reset: no saved order, so every
-    game, including ones installed later, sorts alphabetically. An empty list is a server with no games on.
-    """
-    if value is None:
-        return []
-    sent = clean_order(value, installed)
-    kept = [key for key in saved if key in installed]
-    return list(dict.fromkeys(sent + kept))
+
+def read_home(saved: dict) -> dict:
+    """An arrangement as saved. A broken part counts as nothing arranged, so it can never keep the menu from opening"""
+    home = {}
+    for part, check in HOME.items():
+        try:
+            home[part] = check(saved[part])
+        except SettingsError as e:
+            log.warning("Ignored the broken %s in a player's menu: %s", part, e)
+            home[part] = []
+    return home
+
+
+def home_games(home: dict) -> set[str]:
+    """Every game an arrangement names"""
+    return {*home["order"], *home["hidden"], *(key for folder in home["folders"] for key in folder["games"])}
+
+
+def check_home(value: t.Any, known: t.Collection[str]) -> dict:
+    """An arrangement a page sent, ready to save, with only known games in it"""
+    if not isinstance(value, dict):
+        raise SettingsError("Expected an arrangement of the menu.")
+    home = {part: check(value.get(part)) for part, check in HOME.items()}
+    for folder in home["folders"]:
+        folder["games"] = [key for key in folder["games"] if key in known]
+    return {
+        "order": [key for key in home["order"] if key in known],
+        "folders": [folder for folder in home["folders"] if folder["games"]],
+        "hidden": [key for key in home["hidden"] if key in known],
+    }
 
 
 def merge_disabled(saved: list[str], value: t.Any, installed: t.Collection[str]) -> list[str]:
@@ -62,7 +105,7 @@ def check_labels(body: dict, saved: bool) -> bool:
 
 def allowed_tabs(server_admin: bool, is_owner: bool) -> list[str]:
     """Settings panel tabs a player may see. Stats is read-only"""
-    tabs = ["look", "order"]
+    tabs = ["look"]
     if server_admin:
         tabs.append("server")
     if is_owner:

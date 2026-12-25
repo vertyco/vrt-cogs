@@ -165,8 +165,10 @@ def test_no_plays_says_so(driver, empty):
     assert not driver.find_elements(By.CSS_SELECTOR, ".stats-chart")
 
 
-def test_the_stats_tab_fits_a_phone(driver, live):
-    driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", PHONE)
+@pytest.mark.parametrize("width, text", [(375, "normal"), (320, "larger")])
+def test_the_stats_tab_fits_a_phone(driver, live, width, text):
+    live.hub.config.user_from_id(OWNER_ID).data["look"] = {"text": text}
+    driver.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {**PHONE, "width": width})
     try:
         open_stats(driver, live, OWNER_ID)
         assert driver.execute_script(

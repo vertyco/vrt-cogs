@@ -6,7 +6,7 @@ from aiohttp.test_utils import make_mocked_request
 
 from activityhub.common import discord_api
 from activityhub.common.files import build_id
-from activityhub.common.replies import LOGIN_FAILED, SERVER_ONLY, TURNED_OFF
+from activityhub.common.replies import BAD_REQUEST, LOGIN_FAILED, SERVER_ONLY, TURNED_OFF
 from activityhub.tests.fakes import (
     APP_ID,
     GUILD_ID,
@@ -90,6 +90,14 @@ async def test_token_refuses_bad_bodies(client, discord_answers):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("opening", ["[", '{"a":'])
+async def test_a_body_nested_too_deep_to_read_is_refused_like_any_other(client, discord_answers, caplog, opening):
+    resp = await client.post("/hub/api/token", data=opening * 5000)
+    assert resp.status == 400 and await resp.json() == {"error": BAD_REQUEST}
+    assert not [record for record in caplog.records if record.levelname in ("WARNING", "ERROR")]
+
+
+@pytest.mark.asyncio
 async def test_token_fails_when_discord_refuses_the_code(client, discord_answers):
     discord_answers["login"] = None
     assert (await client.post("/hub/api/token", json=TOKEN_BODY)).status == 401
@@ -97,7 +105,7 @@ async def test_token_fails_when_discord_refuses_the_code(client, discord_answers
 
 @pytest.mark.asyncio
 async def test_token_fails_when_discord_times_out(client, hub, server, monkeypatch):
-    async def stuck(http, client_id, secret, code):
+    async def stuck(http, client_id, secret, code, redirect_uri):
         raise asyncio.TimeoutError()
 
     async def locate(instance_id):
@@ -114,7 +122,7 @@ async def test_token_fails_when_discord_times_out(client, hub, server, monkeypat
 async def test_a_rate_limited_login_pauses_logins(client, server, monkeypatch):
     calls = []
 
-    async def limited(http, client_id, secret, code):
+    async def limited(http, client_id, secret, code, redirect_uri):
         calls.append(code)
         raise discord_api.RateLimited(30)
 

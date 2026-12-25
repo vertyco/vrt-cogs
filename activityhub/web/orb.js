@@ -1,8 +1,8 @@
 // How the Orb theme looks and moves: its colors, the web behind it, the fins around the orb, the arm that holds
 // the info panel, and the turns between menus. menu.js decides what shows; this file draws it.
+import { calm } from "./comfort.js";
 
 const SVG = "http://www.w3.org/2000/svg";
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---------- Colors ----------
 

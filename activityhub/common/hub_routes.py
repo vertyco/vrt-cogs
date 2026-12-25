@@ -13,13 +13,16 @@ from .game_routes import first_message, pump, session_pass
 from .games import Game
 from .looks import BUILTIN_LOOK, SettingsError, apply_look_change, effective_look
 from .menu import (
+    HOME,
     allowed_tabs,
+    check_home,
     check_labels,
     games_json,
+    home_games,
     merge_disabled,
-    merge_order,
     ordered_games,
     player_json,
+    read_home,
 )
 from .playstats import Period, read_query, scope_for, stats_json
 from .replies import (
@@ -53,7 +56,7 @@ REASON_LIMIT = 200
 
 def switch_list(games: t.Iterable[Game], off: t.Collection[str]) -> list[dict]:
     """An on/off switch for each game, in the menu's alphabetical order"""
-    return [{"key": game.key, "name": game.name, "on": game.key not in off} for game in ordered_games(games, [])]
+    return [{"key": game.key, "name": game.name, "on": game.key not in off} for game in ordered_games(games)]
 
 
 class HubRoutes:
@@ -70,6 +73,7 @@ class HubRoutes:
         app.router.add_post("/hub/api/token", self.token)
         app.router.add_get("/hub/api/menu", self.menu_state)
         app.router.add_post("/hub/api/settings", self.settings)
+        app.router.add_post("/hub/api/home", self.save_home)
         app.router.add_get("/hub/api/stats", self.stats)
         app.router.add_get("/hub/api/ping", self.ping)
         app.router.add_get("/hub/ws", self.menu_link)
@@ -84,7 +88,8 @@ class HubRoutes:
         html = (self.server.web_dir / "index.html").read_text(encoding="utf-8")
         # Escaping "<" keeps the JSON from closing the script tag early
         launch = await self.expected_launch(request.query.get("instance_id"))
-        config = json.dumps({**self.client_config(), "launch": launch}).replace("<", "\\u003c")
+        browser = await self.server.browser.page_config(request)
+        config = json.dumps({**self.client_config(), "launch": launch, **browser}).replace("<", "\\u003c")
         # The mark hides the menu from the very first frame (menu.css)
         mark = " data-launch" if launch else ""
         tags = (
@@ -128,7 +133,7 @@ class HubRoutes:
         """The menu's live connection for the whole session: where its player is, and who else is in the window"""
         ws = web.WebSocketResponse(max_msg_size=MAX_BODY, autoping=False)
         await ws.prepare(request)
-        ctx = self.server.context_for(session_pass(await first_message(ws)))
+        ctx = self.server.context_for(session_pass(await first_message(ws)), request)
         if ctx is None:
             await ws.close(code=CLOSE_SESSION, message=b"Session missing or expired")
             return ws
@@ -236,12 +241,13 @@ class HubRoutes:
         # Nobody is logged in to ask a game's "visible" about, so a game that has one is left out
         shown = [game for game in await self.allowed_games() if game.visible is None]
         # Fingerprinting walks every file of every game, which can be thousands, so it runs off the bot's worker
-        games = await asyncio.to_thread(games_json, ordered_games(shown, []))
+        games = await asyncio.to_thread(games_json, ordered_games(shown))
         return {
             "player": None,
             "games": games,
             "look": effective_look(global_look),
             "looks": {"builtin": BUILTIN_LOOK, "global": global_look, "guild": {}, "user": {}},
+            "home": {part: [] for part in HOME},
             "tabs": [],
             "switches": [],
             "globalSwitches": [],
@@ -256,10 +262,9 @@ class HubRoutes:
         # A game hidden from this player has no card and no switch in either settings tab
         seen = await self.seen_games(ctx)
         installed = [game for game in seen if game.key not in blocked]
-        order = await self.hub.config.user(ctx.author).order()
         looks = await self.player_looks(ctx)
         tabs = await self.player_tabs(ctx)
-        shown = ordered_games([game for game in installed if game.key not in disabled], order)
+        shown = ordered_games(game for game in installed if game.key not in disabled)
         # Off the bot's worker, like the preview's
         games = await asyncio.to_thread(games_json, shown, await self.economy_lines(ctx, shown))
         return {
@@ -267,6 +272,9 @@ class HubRoutes:
             "games": games,
             "look": effective_look(looks["global"], looks["guild"], looks["user"]),
             "looks": looks,
+            # How this player arranged them, which the page puts together. Hidden games stay in "games", so people lists
+            # can name them and Join still opens them. Games in it that aren't listed here keep their places
+            "home": await self.home(ctx),
             "tabs": tabs,
             "switches": switch_list(installed, disabled) if "server" in tabs else [],
             "globalSwitches": switch_list(seen, blocked) if "defaults" in tabs else [],
@@ -274,6 +282,11 @@ class HubRoutes:
             "launch": None,
             "version": self.hub.registry.hub_version,
         }
+
+    async def home(self, ctx: ActivityContext) -> dict:
+        """How this player arranged their menu"""
+        saved = self.hub.config.user(ctx.author)
+        return read_home({part: await saved.get_attr(part)() for part in HOME})
 
     async def seen_games(self, ctx: ActivityContext) -> list[Game]:
         """Installed games that don't hide themselves from this player, with every game's "visible" asked at once"""
@@ -352,13 +365,40 @@ class HubRoutes:
             if "look" in body:
                 look = apply_look_change(look, body["look"], player=True)
             await group.look.set(look)
-        elif tab == "order":
-            group = config.user(ctx.author)
-            await group.order.set(merge_order(await group.order(), body.get("order"), self.hub.registry.games))
         elif tab == "server":
             await self.save_server(ctx, body)
         elif tab == "defaults":
             await self.save_defaults(ctx, body)
+
+    async def save_home(self, request: web.Request) -> web.Response:
+        """
+        Save how a player arranged their menu. The page sends the arrangement it started from ("was") along with the new
+        one. When another device of theirs saved in between, nothing is saved: the page gets the newest one back and
+        makes its change on that, so no device undoes what another one did
+        """
+        ctx = self.server.request_context(request)
+        if ctx is None:
+            return error(SESSION_EXPIRED, 401)
+        body = await read_object(request)
+        if body is None:
+            return error(BAD_REQUEST, 400)
+        seen = {game.key for game in await self.seen_games(ctx)}
+        group = self.hub.config.user(ctx.author)
+        # Two devices that save at the same moment go one after the other
+        async with group.get_lock():
+            saved = await self.home(ctx)
+            if body.get("was") != saved:
+                return web.json_response({"saved": False, "home": saved})
+            # Games that are off, or whose cog isn't loaded right now, are known from the last save. A game that hides
+            # itself from this player isn't known, so nobody can find out that it exists by naming it
+            try:
+                home = check_home(body.get("home"), seen | home_games(saved))
+            except SettingsError as e:
+                log.debug("Refused a menu arrangement: %s", e)
+                return error(str(e), 400)
+            for part, value in home.items():
+                await group.get_attr(part).set(value)
+        return web.json_response({"saved": True, "home": home})
 
     async def save_defaults(self, ctx: ActivityContext, body: dict) -> None:
         """Save the owner's defaults tab. A missing look, disabled or economyLabels key keeps its saved value"""

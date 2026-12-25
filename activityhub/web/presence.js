@@ -1,7 +1,7 @@
 // The menu's side of "who's here": one live connection to the bot for the whole session, the menu link. It says
 // where this player is and what their game says they're doing, and gets back everyone in this Activity window.
 // The menu page never reloads inside Discord, so this outlives every game the player opens.
-import { liveConnection, liveOpener } from "./sdk.js";
+import { CLOSE_SESSION, liveConnection, liveOpener } from "./sdk.js";
 
 const SEND_EVERY_MS = 250;
 // After the link (re)connects the bot's list refills person by person, which must not look like a crowd arriving
@@ -71,6 +71,12 @@ export class Presence {
       this.send();
     });
     this.conn.onClose((code) => {
+      if (code === CLOSE_SESSION && this.host.browser) {
+        // Logged out in another tab, or no longer allowed to play in that server. Inside Discord it only means that
+        // Discord didn't renew the login this time
+        this.host.sessionExpired();
+        return;
+      }
       console.warn(`ActivityHub: the menu link closed (${code}), trying again in ${this.retryMs / 1000} s`);
       this.conn = null;
       // With no link the list would only go stale, so pages show nobody until it comes back

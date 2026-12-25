@@ -79,6 +79,8 @@ function activated() {
 export class MenuSounds {
   constructor() {
     this.enabled = false;
+    // Whether the background loop plays along with the other menu sounds
+    this.music = true;
     this.inMenu = true;
     this.ctx = null;
     this.volume = null;
@@ -102,6 +104,11 @@ export class MenuSounds {
     if (on) {
       this.prepare();
     }
+    this.updateAmbient();
+  }
+
+  setMusic(on) {
+    this.music = on;
     this.updateAmbient();
   }
 
@@ -193,7 +200,7 @@ export class MenuSounds {
   // All sound goes through Web Audio, never an <audio> element: on a phone an element takes over the sound and pauses
   // the player's own music or audiobook
   updateAmbient() {
-    const want = this.enabled && this.inMenu && !document.hidden && this.ctx && this.ctx.state === "running";
+    const want = this.enabled && this.music && this.inMenu && !document.hidden && this.ctx && this.ctx.state === "running";
     if (want && !this.ambient) {
       this.startAmbient();
     } else if (!want && this.ambient) {

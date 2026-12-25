@@ -137,6 +137,13 @@ async def test_a_link_to_index_html_gets_the_page_with_the_helper(client, demo):
 
 
 @pytest.mark.asyncio
+async def test_the_menu_dresses_a_game_before_its_own_scripts(client, demo):
+    text = await (await client.get("/games/demo/")).text()
+    assert "activityhubHost?.dress(window)" in text
+    assert text.index("activityhubHost?.dress(window)") < text.index('src="game.js"')
+
+
+@pytest.mark.asyncio
 async def test_game_files_cannot_escape_web_dir(client, demo):
     for path in ("/games/demo/b/..%2Fsecret.txt", "/games/demo/b/..%5Csecret.txt", "/games/demo/b/", "/games/demo/b/x"):
         resp = await client.get(path)

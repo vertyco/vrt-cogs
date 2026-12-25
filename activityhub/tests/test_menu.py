@@ -6,13 +6,15 @@ import pytest
 from activityhub.common.games import Game
 from activityhub.common.looks import SettingsError
 from activityhub.common.menu import (
+    FOLDER_NAME_MAX,
     allowed_tabs,
-    clean_order,
-    merge_order,
+    check_home,
     game_json,
+    home_games,
     merge_disabled,
     ordered_games,
     player_json,
+    read_home,
 )
 
 
@@ -29,26 +31,86 @@ def keys(games):
     return [g.key for g in games]
 
 
-def test_no_saved_order_is_alphabetical_by_name():
-    assert keys(ordered_games(GAMES, [])) == ["alpha", "mid", "zeta"]
+def folder(folder_id, *games, name="Folder"):
+    return {"id": folder_id, "name": name, "games": list(games)}
 
 
-def test_saved_order_comes_first_then_the_rest_alphabetically():
-    assert keys(ordered_games(GAMES, ["zeta"])) == ["zeta", "alpha", "mid"]
+def home(order=(), folders=(), hidden=()):
+    return {"order": list(order), "folders": list(folders), "hidden": list(hidden)}
 
 
-def test_unknown_and_repeated_keys_in_an_order_are_ignored():
-    assert keys(ordered_games(GAMES, ["gone", "mid", "mid", "zeta"])) == ["mid", "zeta", "alpha"]
+def test_games_are_alphabetical_by_name():
+    assert keys(ordered_games(GAMES)) == ["alpha", "mid", "zeta"]
 
 
-def test_clean_order_keeps_installed_keys_once():
-    assert clean_order(["mid", "gone", "mid", "zeta"], {"mid", "zeta", "alpha"}) == ["mid", "zeta"]
+def test_an_order_saved_before_there_were_folders_is_an_arrangement():
+    assert read_home(home(["zeta", "gone", "alpha"])) == home(["zeta", "gone", "alpha"])
 
 
-@pytest.mark.parametrize("value", [None, "mid", ["mid", 3], {"mid": 1}])
-def test_clean_order_refuses_bad_input(value):
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"order": None},
+        {"order": "zeta"},
+        {"order": ["zeta", 3]},
+        {"hidden": {"zeta": True}},
+        {"folders": {"a": ["zeta"]}},
+        {"folders": ["zeta"]},
+        {"folders": [{"id": "a", "name": "A"}]},
+        {"folders": [{"id": "a", "name": None, "games": ["zeta"]}]},
+        {"folders": [folder("A!", "zeta")]},
+        {"folders": [folder("a", "zeta"), folder("a", "mid")]},
+    ],
+)
+def test_a_broken_part_of_an_arrangement_counts_as_empty(broken, caplog):
+    saved = home(["mid"], [folder("fun", "alpha")], ["zeta"])
+    part = next(iter(broken))
+    assert read_home({**saved, **broken}) == {**saved, part: []}
+    assert f"broken {part}" in caplog.text
+
+
+def test_an_arrangement_keeps_known_games_only_and_each_in_one_folder():
+    known = {"alpha", "mid", "zeta"}
+    sent = home(
+        ["mid", "nope", "mid", "zeta"],
+        [folder("a", "zeta", "nope", "zeta"), folder("b", "zeta", "alpha"), folder("c", "nope"), folder("d")],
+        ["nope", "alpha"],
+    )
+    assert check_home(sent, known) == home(["mid", "zeta"], [folder("a", "zeta"), folder("b", "alpha")], ["alpha"])
+    assert home_games(check_home(sent, known)) == known
+
+
+@pytest.mark.parametrize("value", [None, [], "home", {"order": []}, home(order=[1]), {**home(), "folders": None}])
+def test_an_arrangement_that_isnt_one_is_refused(value):
     with pytest.raises(SettingsError):
-        clean_order(value, {"mid"})
+        check_home(value, {"mid"})
+
+
+@pytest.mark.parametrize("folder_id", ["", "UP", "a:b", "a" * 17, 7, None])
+def test_a_folder_needs_a_short_plain_id(folder_id):
+    with pytest.raises(SettingsError):
+        check_home(home(folders=[folder(folder_id, "mid")]), {"mid"})
+
+
+@pytest.mark.parametrize(
+    "name, saved",
+    [
+        ("  War   games\n", "War games"),
+        ("x" * 500, "x" * FOLDER_NAME_MAX),
+        ("a" * 29 + " b", "a" * 29),
+        (" \t ", "Folder"),
+        ("cut \ud83d emoji\x00", "cut emoji"),
+        ("Spiele \U0001f3ae \u00fc", "Spiele \U0001f3ae \u00fc"),
+    ],
+)
+def test_folder_names_are_short_and_on_one_line(name, saved):
+    assert check_home(home(folders=[folder("a", "mid", name=name)]), {"mid"})["folders"][0]["name"] == saved
+
+
+def test_nobody_can_save_more_than_there_are_games():
+    many = [f"made-up-{i}" for i in range(20_000)]
+    sent = home(many + ["mid"], [folder(f"f{i}", many[i]) for i in range(20_000)], many)
+    assert check_home(sent, {"mid"}) == home(["mid"])
 
 
 def test_merge_disabled_keeps_uninstalled_games_off():
@@ -66,11 +128,11 @@ def test_merge_disabled_refuses_bad_input():
 
 
 def test_tabs_for_each_kind_of_player():
-    assert allowed_tabs(server_admin=False, is_owner=False) == ["look", "order"]
-    assert allowed_tabs(server_admin=True, is_owner=False) == ["look", "order", "server", "stats"]
-    assert allowed_tabs(server_admin=True, is_owner=True) == ["look", "order", "server", "defaults", "stats"]
+    assert allowed_tabs(server_admin=False, is_owner=False) == ["look"]
+    assert allowed_tabs(server_admin=True, is_owner=False) == ["look", "server", "stats"]
+    assert allowed_tabs(server_admin=True, is_owner=True) == ["look", "server", "defaults", "stats"]
     # The bot owner in a DM
-    assert allowed_tabs(server_admin=False, is_owner=True) == ["look", "order", "defaults", "stats"]
+    assert allowed_tabs(server_admin=False, is_owner=True) == ["look", "defaults", "stats"]
 
 
 def test_game_json():
@@ -105,23 +167,6 @@ def test_player_json_in_a_server_and_in_a_dm():
     }
     dm = player_json(SimpleNamespace(author=user, guild=None))
     assert dm["guildId"] is None and dm["guildName"] is None and dm["guildIcon"] is None
-
-
-def test_merge_order_appends_saved_installed_keys_that_were_not_sent():
-    installed = {"a", "b", "c", "d"}
-    assert merge_order(["c", "gone", "a", "b"], ["d", "b"], installed) == ["d", "b", "c", "a"]
-    assert merge_order([], ["b", "b", "gone"], installed) == ["b"]
-    with pytest.raises(SettingsError):
-        merge_order(["a"], "nope", installed)
-
-
-def test_merge_order_with_none_resets_to_alphabetical():
-    assert merge_order(["c", "a", "b"], None, {"a", "b", "c"}) == []
-
-
-def test_merge_order_with_an_empty_list_keeps_the_saved_order():
-    # What the menu sends from a server with every game off: the order still applies in other servers
-    assert merge_order(["c", "a", "b"], [], {"a", "b", "c"}) == ["c", "a", "b"]
 
 
 def test_the_menu_data_carries_each_games_platforms(tmp_path):

@@ -19,6 +19,8 @@ const ICONS = {
   people:
     '<path d="M17 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1"/><circle cx="10" cy="7" r="3.5"/>' +
     '<path d="M21 19v-1a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  servers: '<path d="M16 3l4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16"/>',
+  leave: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
   hot: '<path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/>',
@@ -33,7 +35,16 @@ const ICONS = {
     '"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
-  grip: '<path d="M5 9h14M5 15h14"/>',
+  shown: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  hidden:
+    '<path d="M9.9 5.2A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.5 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.3-1.6"/>' +
+    '<path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
+  // Tiles, one of them on its way to another place
+  arrange:
+    '<rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/>' +
+    '<rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/>' +
+    '<rect x="14" y="14" width="7.5" height="7.5" rx="1.8" transform="rotate(20 17.75 17.75)"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
 };
 
 function make(doc, tag, className, text) {
@@ -603,11 +614,12 @@ export class PeopleUI {
   // ---------- The hub's buttons over a game ----------
 
   // Shows the buttons the open game asked for with "hub_buttons". The floating people button gives way to one the
-  // game placed in its own page
+  // game placed in its own page. A normal web browser has no Discord window with people in it, so there both kinds
+  // stay hidden
   showButtons() {
     const asked = this.host.games.get(this.host.gameKey)?.hubButtons || [];
     this.back.hidden = !asked.includes("back");
-    this.floating.hidden = !asked.includes("people") || Boolean(this.placed);
+    this.floating.hidden = !asked.includes("people") || Boolean(this.placed) || Boolean(this.host.browser);
     this.bar.hidden = this.back.hidden && this.floating.hidden;
   }
 
@@ -631,6 +643,7 @@ export class PeopleUI {
   frameButton(doc) {
     useStyles(doc);
     const wrap = buttonWrap(doc, () => this.open());
+    wrap.hidden = Boolean(this.host.browser);
     this.placed = wrap;
     this.showButtons();
     fillButton(wrap.querySelector("button"), this.people());

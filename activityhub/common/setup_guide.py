@@ -54,7 +54,7 @@ def portal_page(app_id: int) -> discord.Embed:
         "1. Open [this bot's page in the Developer Portal]({url}).\n"
         "2. Go to **Activities > Settings** and turn Activities on.\n"
         "3. Go to **OAuth2** and add any redirect URL, like `https://127.0.0.1`. Discord needs one to exist, even "
-        "though the hub never uses it.\n\n"
+        "though the hub never uses that one.\n\n"
         "Discord only lets an app open its own Activity, so this has to be this bot's own app."
     ).format(url=f"{PORTAL_URL}/{app_id}")
     return discord.Embed(title=_("Step 1: Turn on Activities"), description=text)
@@ -186,6 +186,8 @@ def finish_page(prefix: str) -> discord.Embed:
         "**Handy later**\n"
         "To open the hub in DMs and servers the bot isn't in too, tick **User Install** under **Installation** in "
         "the Developer Portal, then run `{prefix}slash sync` again.\n"
+        "`{prefix}activityhub browserplay on` lets players log in from a normal web browser too. It needs one more "
+        "redirect URL under **OAuth2**, and tells you which.\n"
         "`{prefix}activityhub view` shows the current settings.\n"
         "`{prefix}activityhub webserver <host> <port>` moves the web server (the default is `{host} {port}`). If you "
         "move it, point your tunnel or proxy at the new address too.\n"

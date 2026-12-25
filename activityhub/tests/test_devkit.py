@@ -27,7 +27,7 @@ REFERENCE = (HUB / "REFERENCE.md").read_text(encoding="utf-8")
 SDK = (HUB / "web" / "sdk.js").read_text(encoding="utf-8")
 TYPES = (DEVKIT / "activityhub.d.ts").read_text(encoding="utf-8")
 # Exports of sdk.js that the hub's own pages use. They aren't part of the API, so the type file leaves them out
-INTERNAL_EXPORTS = {"request", "liveConnection", "liveOpener", "HEAT_EVENT"}
+INTERNAL_EXPORTS = {"request", "liveConnection", "liveOpener", "HEAT_EVENT", "CLOSE_SESSION"}
 # The hub's own working parts on a live connection. They aren't part of the API, so the type hints leave them out
 INTERNAL_CONN_MEMBERS = {
     "close_after_sends",
@@ -102,8 +102,8 @@ def real_ctx_members() -> set[str]:
         for name, value in vars(ActivityContext).items()
         if not name.startswith("_") and (inspect.isfunction(value) or isinstance(value, property))
     }
-    # ctx.bot is for the hub itself: games use their own self.bot
-    return ({field.name for field in dataclasses.fields(ActivityContext)} | methods) - {"bot"}
+    # ctx.bot and ctx.login are for the hub itself: games use their own self.bot
+    return ({field.name for field in dataclasses.fields(ActivityContext)} | methods) - {"bot", "login"}
 
 
 def test_the_ctx_type_hints_and_the_reference_match_the_real_ctx():

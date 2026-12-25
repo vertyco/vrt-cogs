@@ -1,12 +1,12 @@
-// The settings panel: how the menu looks at each level (the player's own, the server's, the bot-wide defaults), the
-// player's order of games, which games are on, and the Stats tab. Edits are staged and previewed on the menu behind
-// the panel, and nothing is kept until Save. menu.js owns the menu itself and hands this file what it needs from it.
-import { $, clamp, el, option } from "./dom.js";
+// The settings panel: how the menu looks at each level (the player's own, the server's, the bot-wide defaults), which
+// games are on, and the Stats tab. Edits are staged and previewed on the menu behind the panel, and nothing is kept
+// until Save. menu.js owns the menu itself and hands this file what it needs from it.
+import { $, el, option } from "./dom.js";
 import { icon } from "./people.js";
 import { request } from "./sdk.js";
 import { StatsPanel } from "./stats.js";
 
-const TAB_NAMES = { look: "My look", order: "My order", server: "This server", defaults: "Defaults", stats: "Stats" };
+const TAB_NAMES = { look: "My look", server: "This server", defaults: "Defaults", stats: "Stats" };
 // Each look tab edits one saved level and falls back to the levels before it
 const LEVELS = ["global", "guild", "user"];
 const TAB_LEVEL = { defaults: "global", server: "guild", look: "user" };
@@ -17,7 +17,7 @@ const SWITCHES = {
 };
 const FIELDS = ["theme", "layout", "accent", "glow", "background", "details", "sounds", "fps"];
 // Fields only My look saves: the bot refuses them as a server or bot-wide default
-const PLAYER_FIELDS = ["volume"];
+const PLAYER_FIELDS = ["volume", "music", "gameVolume", "motion", "text"];
 const FIELD_NAMES = {
   theme: "Theme",
   layout: "Layout",
@@ -27,6 +27,16 @@ const FIELD_NAMES = {
   details: "Descriptions",
   sounds: "Menu sounds",
   fps: "Frame rate",
+  music: "Menu music",
+  gameVolume: "Games volume",
+  motion: "Motion",
+  text: "Menu text size",
+};
+// A line under the fields whose name doesn't say where they act
+const NOTES = {
+  gameVolume: "For every game, on top of the game's own volume.",
+  motion: "Less makes the menu calmer, and every game that has a calm version.",
+  music: "Plays only while the menu sounds are on.",
 };
 const CHOICES = {
   theme: [["standard", "Standard"], ["orb", "Orb"]],
@@ -35,12 +45,12 @@ const CHOICES = {
   details: [[true, "Show"], [false, "Hide"]],
   sounds: [[true, "On"], [false, "Off"]],
   fps: [[true, "Show"], [false, "Hide"]],
+  music: [[true, "On"], [false, "Off"]],
+  motion: [["device", "Like my device"], ["less", "Less"]],
+  text: [["normal", "Normal"], ["large", "Large"], ["larger", "Larger"]],
 };
-const TRUE_FALSE = new Set(["details", "sounds", "fps"]);
+const TRUE_FALSE = new Set(["details", "sounds", "fps", "music"]);
 const ACCENTS = ["#5865F2", "#57F287", "#FEE75C", "#EB459E", "#ED4245", "#00A8FC", "#F0B232", "#99AAB5"];
-// A row dragged this near the top or bottom of the order list scrolls the list, at most this many pixels a frame
-const DRAG_EDGE = 48;
-const DRAG_SCROLL = 10;
 
 function refocus(selector) {
   const target = document.querySelector(selector);
@@ -64,12 +74,18 @@ function field(name, control) {
     label.htmlFor = control.id;
   }
   box.append(label, control);
+  if (name in NOTES) {
+    const note = el("p", "field-note", NOTES[name]);
+    note.id = `note-${name}`;
+    control.setAttribute("aria-describedby", note.id);
+    box.append(note);
+  }
   return box;
 }
 
 // A bot restart forgets every login. A request goes again once with a fresh login, like a game's request does, so
 // the edits on screen aren't thrown away
-async function askBot(host, path, body) {
+export async function askBot(host, path, body) {
   try {
     return await request(path, { body, session: host.login?.session });
   } catch (e) {
@@ -87,8 +103,9 @@ async function askBot(host, path, body) {
 
 export class SettingsPanel {
   // `menu` is what the panel needs from the menu around it: host and sounds, state() and setState(state) for what the
-  // bot last sent, applyLook(look) and renderGames(games) to preview an edit, render() to draw the saved menu,
-  // turn(step) as the panel opens (1) or closes (-1), focusOpener() and sessionExpired()
+  // bot last sent, applyLook(look) and renderGames() to preview an edit, render() to draw the saved menu, turn(step) as
+  // the panel opens (1) or closes (-1), focusOpener(), sessionExpired() and arrange(event), which starts arranging the
+  // games
   constructor(menu) {
     this.menu = menu;
     // The open tab and its staged edits. Both are null while the panel is closed
@@ -165,10 +182,8 @@ export class SettingsPanel {
       return {};
     }
     const state = this.state;
-    if (tab === "order") {
-      return { order: state.games.map((game) => game.key), cleared: false };
-    }
-    const staged = { look: { ...state.looks[TAB_LEVEL[tab]] } };
+    const saved = state.looks[TAB_LEVEL[tab]];
+    const staged = { look: { ...saved }, saved, cleared: false };
     if (tab in SWITCHES) {
       staged.disabled = state[SWITCHES[tab].list].filter((game) => !game.on).map((game) => game.key);
     }
@@ -186,37 +201,25 @@ export class SettingsPanel {
   }
 
   // The preview leaves out levels after the tab's own, so an admin sees the server look even if they set their own.
-  // The volume stays the player's own on every tab, since only My look holds one
+  // What only My look holds stays the player's own on every tab
   previewLook() {
     const look = { ...this.inherited(), ...this.staged.look };
     if (this.tab !== "look") {
-      look.volume = this.state.look.volume;
+      PLAYER_FIELDS.forEach((name) => (look[name] = this.state.look[name]));
     }
     return look;
   }
 
   preview() {
-    const state = this.state;
-    if (this.tab === "order") {
-      this.menu.applyLook(state.look);
-      const byKey = new Map(state.games.map((game) => [game.key, game]));
-      this.menu.renderGames(this.staged.order.map((key) => byKey.get(key)).filter(Boolean));
-    } else if (this.tab === "stats") {
-      this.menu.applyLook(state.look);
-      this.menu.renderGames(state.games);
-    } else {
-      this.menu.applyLook(this.previewLook());
-      this.menu.renderGames(state.games);
-    }
+    this.menu.applyLook(this.tab === "stats" ? this.state.look : this.previewLook());
+    this.menu.renderGames();
   }
 
   renderPanel() {
     $("tabs").replaceChildren(...this.state.tabs.map((tab) => this.tabButton(tab)));
     $("panel").classList.toggle("read-only", this.tab === "stats");
     const body = $("tab-body");
-    if (this.tab === "order") {
-      body.replaceChildren(this.orderEditor());
-    } else if (this.tab === "stats") {
+    if (this.tab === "stats") {
       const load = (query) => askBot(this.menu.host, `/hub/api/stats?${query}`);
       body.replaceChildren(new StatsPanel(load, () => this.menu.sessionExpired()).root);
     } else {
@@ -241,20 +244,44 @@ export class SettingsPanel {
 
   // ---------- Look fields ----------
 
-  // The orb theme has its own background and layout, its glow color in place of the accent, and only it has menu
-  // sounds. Their volume slider sits under the switch in My look alone
   lookEditor() {
     const base = this.inherited();
+    const fields = this.themeFields(base);
+    if (this.tab !== "look") {
+      return fields;
+    }
+    const own = ["motion", "text"].map((name) => this.choiceField(name, base));
+    const arrange = this.state.games.length ? [this.arrangeButton()] : [];
+    return [...arrange, ...fields, this.gameVolumeField(), ...own];
+  }
+
+  // The games themselves are arranged in the menu (arrange.js), and players look for that here too
+  arrangeButton() {
+    const button = el("button", "secondary arrange-games", "Arrange your games");
+    button.type = "button";
+    button.prepend(icon(document, "arrange"));
+    button.addEventListener("click", (event) => {
+      this.close();
+      this.menu.arrange(event);
+    });
+    return button;
+  }
+
+  // The orb theme has its own background and layout, its glow color in place of the accent, and only it has menu
+  // sounds. Their volume slider and their music's switch sit under theirs in My look alone
+  themeFields(base) {
     if (this.previewLook().theme === "orb") {
       const menuSounds = this.choiceField("sounds", base);
-      if (this.tab === "look") {
-        menuSounds.append(this.volumeSlider());
+      const mine = this.tab === "look";
+      if (mine) {
+        menuSounds.append(this.menuVolume());
       }
       return [
         this.choiceField("theme", base),
         this.colorField("glow", base),
         this.choiceField("details", base),
         menuSounds,
+        ...(mine ? [this.choiceField("music", base)] : []),
         this.choiceField("fps", base),
       ];
     }
@@ -268,29 +295,40 @@ export class SettingsPanel {
     ];
   }
 
-  // The menu sounds' volume. It changes as the slider moves, and saves once let go, on its own: the tab's other edits
-  // still wait for Save
-  volumeSlider() {
+  // The menu sounds' volume. One short sound at the new level, so the player hears where it landed
+  menuVolume() {
     const sounds = this.menu.sounds;
+    return this.volumeSlider("volume", "Menu sounds volume", (level) => sounds.setVolume(level), () => sounds.play("move"));
+  }
+
+  gameVolumeField() {
+    return field("gameVolume", this.volumeSlider("gameVolume", FIELD_NAMES.gameVolume));
+  }
+
+  // A volume, 0 to 100. It changes as the slider moves, and saves once let go, on its own: the tab's other edits
+  // still wait for Save
+  volumeSlider(name, label, moved = () => {}, landed = () => {}) {
     const slider = el("input", "volume");
     slider.type = "range";
-    slider.id = "field-volume";
+    slider.id = `field-${name}`;
     slider.min = "0";
     slider.max = "100";
     slider.step = "5";
-    slider.value = String(this.previewLook().volume);
-    slider.setAttribute("aria-label", "Menu sounds volume");
+    slider.value = String(this.previewLook()[name]);
+    slider.setAttribute("aria-label", label);
     const fill = () => slider.style.setProperty("--level", `${slider.value}%`);
     fill();
     slider.addEventListener("input", () => {
-      this.staged.look.volume = Number(slider.value);
+      this.staged.look[name] = Number(slider.value);
       fill();
-      sounds.setVolume(this.staged.look.volume);
+      moved(this.staged.look[name]);
     });
     slider.addEventListener("change", () => {
-      // One short sound at the new level, so the player hears where it landed
-      sounds.play("move");
-      this.saveVolume(Number(slider.value));
+      const level = Number(slider.value);
+      landed();
+      // Counts at once, so a game opened before the save is through is already as loud as asked
+      this.state.look[name] = level;
+      this.saveVolume(name, level);
     });
     return slider;
   }
@@ -298,13 +336,17 @@ export class SettingsPanel {
   choiceField(name, base) {
     const select = el("select");
     select.id = `field-${name}`;
-    const fallback = CHOICES[name].find(([value]) => value === base[name]);
-    select.append(option("", `Default (${fallback ? fallback[1] : base[name]})`));
+    // What only the player sets has no server or bot-wide default to fall back to
+    const own = PLAYER_FIELDS.includes(name);
+    if (!own) {
+      const fallback = CHOICES[name].find(([value]) => value === base[name]);
+      select.append(option("", `Default (${fallback ? fallback[1] : base[name]})`));
+    }
     for (const [value, label] of CHOICES[name]) {
       select.append(option(String(value), label));
     }
-    const staged = this.staged.look[name];
-    select.value = staged === undefined ? "" : String(staged);
+    const staged = this.staged.look[name] ?? (own ? base[name] : "");
+    select.value = String(staged);
     select.addEventListener("change", () => {
       if (select.value === "") {
         delete this.staged.look[name];
@@ -366,121 +408,7 @@ export class SettingsPanel {
     return button;
   }
 
-  // ---------- Order and server switches ----------
-
-  orderEditor() {
-    const list = el("ol", "order");
-    const names = new Map(this.state.games.map((game) => [game.key, game.name]));
-    this.staged.order.forEach((key, index) => list.append(this.orderRow(key, names.get(key), index)));
-    if (!this.staged.order.length) {
-      list.append(el("li", "empty", "No activities to arrange yet."));
-    }
-    return list;
-  }
-
-  // The arrows work with the keyboard, so the grip is only for a mouse or a finger and screen readers skip it
-  orderRow(key, name, index) {
-    const row = el("li", "order-row");
-    row.dataset.key = key;
-    const grip = el("span", "handle");
-    grip.setAttribute("aria-hidden", "true");
-    grip.append(icon(document, "grip"));
-    grip.addEventListener("pointerdown", (event) => this.startDrag(event, row, index));
-    const last = this.staged.order.length - 1;
-    row.append(
-      grip,
-      el("span", "order-name", name),
-      this.moveButton("up", `Move ${name} up`, index, index - 1, index === 0),
-      this.moveButton("down", `Move ${name} down`, index, index + 1, index === last),
-    );
-    return row;
-  }
-
-  // A row dragged by its grip follows the pointer, and the rows it passes step aside to show where it would land.
-  // Letting go puts it there. Near the top or bottom of a list too long for the panel, the list scrolls under it
-  startDrag(event, row, index) {
-    const rows = [...row.parentElement.children];
-    if (event.button !== 0 || rows.length < 2) {
-      return;
-    }
-    event.preventDefault();
-    const grip = event.currentTarget;
-    grip.setPointerCapture(event.pointerId);
-    const body = $("tab-body");
-    const step = rows[1].offsetTop - rows[0].offsetTop;
-    const drag = { from: event.clientY, at: event.clientY, scrolled: body.scrollTop, to: index, frame: null };
-    const place = () => {
-      const moved = drag.at - drag.from + body.scrollTop - drag.scrolled;
-      const dy = clamp(moved, -index * step, (rows.length - 1 - index) * step);
-      drag.to = index + Math.round(dy / step);
-      row.style.transform = `translateY(${dy}px)`;
-      rows.forEach((other, i) => {
-        if (other !== row) {
-          const shift = i > index && i <= drag.to ? -step : i < index && i >= drag.to ? step : 0;
-          other.style.transform = shift ? `translateY(${shift}px)` : "";
-        }
-      });
-    };
-    const scroll = () => {
-      const box = body.getBoundingClientRect();
-      const past = Math.max(0, drag.at - box.bottom + DRAG_EDGE) - Math.max(0, box.top + DRAG_EDGE - drag.at);
-      if (past) {
-        body.scrollTop += clamp(past / 4, -DRAG_SCROLL, DRAG_SCROLL);
-        place();
-      }
-      drag.frame = requestAnimationFrame(scroll);
-    };
-    const listening = new AbortController();
-    const end = (dropped) => {
-      listening.abort();
-      cancelAnimationFrame(drag.frame);
-      if (dropped && drag.to !== index) {
-        // Drawing the list again puts every row in its new place
-        this.moveGame(index, drag.to);
-        return;
-      }
-      row.classList.remove("dragging");
-      rows.forEach((other) => (other.style.transform = ""));
-    };
-    const options = { signal: listening.signal };
-    grip.addEventListener(
-      "pointermove",
-      (moved) => {
-        drag.at = moved.clientY;
-        place();
-      },
-      options,
-    );
-    grip.addEventListener("pointerup", () => end(true), options);
-    grip.addEventListener("pointercancel", () => end(false), options);
-    row.classList.add("dragging");
-    drag.frame = requestAnimationFrame(scroll);
-  }
-
-  moveButton(direction, label, from, to, disabled) {
-    const button = el("button", "icon-button");
-    button.type = "button";
-    button.dataset.move = direction;
-    button.setAttribute("aria-label", label);
-    button.disabled = disabled;
-    button.append(icon(document, direction));
-    button.addEventListener("click", () => this.moveGame(from, to, direction));
-    return button;
-  }
-
-  moveGame(from, to, direction) {
-    const order = this.staged.order;
-    if (to < 0 || to >= order.length || from === to) {
-      return;
-    }
-    const [key] = order.splice(from, 1);
-    order.splice(to, 0, key);
-    this.staged.cleared = false;
-    this.renderPanel();
-    if (direction) {
-      refocus(`.order-row[data-key="${CSS.escape(key)}"] [data-move="${direction}"]`);
-    }
-  }
+  // ---------- Server switches ----------
 
   // One row with a switch: the whole row takes the tap
   switchRow(name, on, changed) {
@@ -534,17 +462,13 @@ export class SettingsPanel {
 
   // ---------- Save and reset ----------
 
+  // A look goes out as changes only, so a page left open on one device doesn't undo what the player saved on another.
+  // After Reset every field goes
   saveBody() {
-    const body = { tab: this.tab };
-    if (this.tab === "order") {
-      // After Reset no order means "alphabetical", so games installed later also land in order. An empty list
-      // can't mean that: it is what a server with every game off sends
-      body.order = this.staged.cleared ? null : this.staged.order;
-    } else {
-      const names = this.tab === "look" ? [...FIELDS, ...PLAYER_FIELDS] : FIELDS;
-      const look = this.staged.look;
-      body.look = Object.fromEntries(names.map((name) => [name, name in look ? look[name] : null]));
-    }
+    const { cleared, look, saved } = this.staged;
+    const names = this.tab === "look" ? [...FIELDS, ...PLAYER_FIELDS] : FIELDS;
+    const changed = names.filter((name) => cleared || look[name] !== saved[name]);
+    const body = { tab: this.tab, look: Object.fromEntries(changed.map((name) => [name, look[name] ?? null])) };
     if (this.tab in SWITCHES) {
       body.disabled = this.staged.disabled;
     }
@@ -556,8 +480,14 @@ export class SettingsPanel {
 
   // Takes the menu the bot sends back after a save. False when the save failed, once the panel says why
   async sendSettings(body) {
+    const { home } = this.state;
     try {
-      this.menu.setState(await askBot(this.menu.host, "/hub/api/settings", body));
+      const state = await askBot(this.menu.host, "/hub/api/settings", body);
+      // Games arranged since the bot was asked are newer than this answer
+      if (this.state.home !== home) {
+        state.home = this.state.home;
+      }
+      this.menu.setState(state);
       return true;
     } catch (e) {
       if (e.status === 401) {
@@ -585,10 +515,10 @@ export class SettingsPanel {
   }
 
   // Only the volume is sent, so it saves without the tab's other edits, which stay on screen
-  saveVolume(volume) {
+  saveVolume(name, level) {
     this.volumeSaves = this.volumeSaves
       .then(async () => {
-        if ((await this.sendSettings({ tab: "look", look: { volume } })) && !this.isOpen()) {
+        if ((await this.sendSettings({ tab: "look", look: { [name]: level } })) && !this.isOpen()) {
           this.menu.render();
         }
       })
@@ -597,13 +527,8 @@ export class SettingsPanel {
 
   // Reset is staged like any other edit: it shows the level above and saves nothing until Save
   reset() {
-    if (this.tab === "order") {
-      const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
-      this.staged.order = [...this.state.games].sort(byName).map((game) => game.key);
-      this.staged.cleared = true;
-    } else {
-      this.staged.look = {};
-    }
+    this.staged.look = {};
+    this.staged.cleared = true;
     this.renderPanel();
     status("Reset. Save to keep it.");
   }

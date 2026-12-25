@@ -1,6 +1,6 @@
 import pytest
 
-from activityhub.common.looks import BUILTIN_LOOK, SettingsError, apply_look_change, effective_look
+from activityhub.common.looks import BUILTIN_LOOK, PLAYER_ONLY, SettingsError, apply_look_change, effective_look
 
 
 def test_valid_changes_are_saved():
@@ -53,9 +53,20 @@ def test_a_players_own_level_takes_a_volume():
     assert apply_look_change({"volume": 40}, {"volume": None}, player=True) == {}
 
 
-@pytest.mark.parametrize("change", [{"volume": 40}, {"volume": None}])
-def test_server_and_bot_wide_levels_refuse_a_volume(change):
-    with pytest.raises(SettingsError, match="volume"):
+@pytest.mark.parametrize("change", [{"music": False}, {"gameVolume": 0}, {"motion": "less"}, {"text": "larger"}])
+def test_a_players_own_level_takes_their_comfort_settings(change):
+    assert apply_look_change({}, change, player=True) == change
+
+
+@pytest.mark.parametrize("change", [{"music": 1}, {"gameVolume": 101}, {"motion": "none"}, {"text": 2}, {"text": []}])
+def test_bad_comfort_settings_are_refused(change):
+    with pytest.raises(SettingsError):
+        apply_look_change({}, change, player=True)
+
+
+@pytest.mark.parametrize("change", [{name: BUILTIN_LOOK[name]} for name in PLAYER_ONLY] + [{"volume": None}])
+def test_server_and_bot_wide_levels_refuse_what_only_a_player_sets(change):
+    with pytest.raises(SettingsError, match=next(iter(change))):
         apply_look_change({}, change)
 
 

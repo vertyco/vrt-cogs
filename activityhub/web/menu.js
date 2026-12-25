@@ -1,8 +1,11 @@
-import { $, clamp, el } from "./dom.js";
+import { $, clamp, el, option } from "./dom.js";
 import { mark, startHost } from "./host.js";
 import { request } from "./sdk.js";
 import { FrameRate } from "./fps.js";
 import { RESTED_MS, glide, restingPlace, speed, stretch } from "./glide.js";
+import { Arranger } from "./arrange.js";
+import { calm, setComfort } from "./comfort.js";
+import { folderOf, shownItems } from "./home.js";
 import { MenuSounds } from "./sounds.js";
 import {
   applyGlow,
@@ -19,7 +22,12 @@ import { PressHold, avatar, elsewhereLine, icon, initial, personRow, statusText 
 import { SettingsPanel } from "./settings.js";
 
 // Settings is the orb theme's last pill, with an empty key, in place of the gear button
-const SETTINGS_ITEM = { key: "", name: "Settings", description: "Change how this menu looks and the order of your games." };
+const SETTINGS_ITEM = { key: "", name: "Settings", description: "Change how this menu looks, or arrange your games." };
+// The first pill of an open folder's ring, which leads back to the menu. No game's key has a colon
+const BACK = ":back";
+// How many of a folder's games its card or pod shows
+const TRAY = 4;
+const HID_ALL = "You hid every game. Arrange to see them.";
 // How long the mouse rests on a card (or the keyboard on it) before its players show
 const HOVER_MS = 250;
 const HOVER_LEAVE_MS = 150;
@@ -44,7 +52,7 @@ const COMPACT_WIDTH = 480;
 const LINE_ROOM = 24;
 // What a finger shows pressed (bindPress), how long the Standard list waits before it does, and how long a quick
 // tap's press stays
-const PRESSABLE = "#games .card, #games .pill, #games .screen-select, .bar button";
+const PRESSABLE = "#games .card, #games .pill, #games .screen-select, .bar button, .tools button";
 const PRESS_WAIT_MS = 80;
 const PRESS_FLASH_MS = 100;
 // Discord's thermal states from serious up: the phone is hot, and the Orb's background holds still to let it cool
@@ -56,6 +64,8 @@ const PEOPLE_LISTS = "#hover-people, #people-row, .screen-people";
 // instead of opening in the plain look and changing a moment later
 const LOOK_KEY = "activityhub:look";
 const LOOK_COLOR = /^#[0-9a-f]{6}$/i;
+// How much bigger the player's text size makes the menu's text (menu.css)
+const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 };
 // A phone held upright, as orb.css lays it out
 const UPRIGHT = window.matchMedia("(max-aspect-ratio: 4/5)");
 // A phone or tablet, where a finger is the main way in, and the Orb's ring is a picker
@@ -67,7 +77,16 @@ const page = {
   tab: null,
   staged: null,
   retried: false,
+  // The arranging mode (arrange.js), the folder that is open, and every folder on show by its key
+  arranger: null,
+  folder: null,
+  folders: new Map(),
+  // What the Orb's ring holds now, the pill that is selected, and the one in hand with its place in the ring (carry.js)
+  items: [],
   selected: null,
+  carried: null,
+  // What the notice says about a change to the arrangement that couldn't be saved
+  unsavedNotice: null,
   touch: false,
   // Where the mouse last was, and where it was when the wheel or the arrow keys last took the selection from it
   pointer: null,
@@ -115,7 +134,11 @@ const frameRate = new FrameRate();
 function rememberedLook() {
   try {
     const look = JSON.parse(localStorage.getItem(LOOK_KEY));
-    const whole = look && ["standard", "orb"].includes(look.theme) && [look.accent, look.glow].every((color) => LOOK_COLOR.test(color));
+    const whole =
+      look &&
+      ["standard", "orb"].includes(look.theme) &&
+      [look.accent, look.glow].every((color) => LOOK_COLOR.test(color)) &&
+      look.text in TEXT_SIZES;
     return whole ? look : null;
   } catch (e) {
     console.debug("ActivityHub: no look remembered on this device", e);
@@ -170,6 +193,37 @@ async function start() {
     turn: turnMenu,
     focusOpener,
     sessionExpired,
+    arrange: (event) => page.arranger.opened(event),
+  });
+  page.arranger = new Arranger({
+    host: page.host,
+    sounds,
+    state: () => page.state,
+    draw: () => renderGames(true),
+    // The header changes with the mode, and its row of faces is fitted to the room
+    show: (on) => {
+      document.body.classList.toggle("arranging", on);
+      page.hold.request();
+    },
+    inOrb: orbTheme,
+    folder: () => page.folder,
+    openFolder,
+    selected: () => (page.selected === BACK ? page.folder : page.selected),
+    select: (key) => pillFor(key) && selectPill(pillFor(key), true),
+    ring: {
+      at: ringPlace,
+      ends: ringEnds,
+      row: () => page.ring.row,
+      carry: carryPill,
+      turn: turnRow,
+      settle: settleRing,
+      back: () => Boolean(page.folder),
+    },
+    refresh: refreshMenu,
+    ready: () => canArrange() && !covered(),
+    covered,
+    tell: arrangeNotice,
+    sessionExpired,
   });
   buildOrbParts();
   bindOrb();
@@ -202,7 +256,7 @@ async function start() {
     showNotice(`Couldn't log in to Discord: ${e.message}`);
     return;
   }
-  if (!page.host.inDiscord) {
+  if (!page.host.inDiscord && !page.host.browser) {
     showNotice("Preview: open this from Discord to play online and to save settings.");
   }
   await loadState();
@@ -241,7 +295,14 @@ async function fetchState() {
     login.menu = null;
     return menu;
   }
-  return request("/hub/api/menu", { session: login?.session });
+  // The game a launch button asked for waits for the window Discord opens, so a normal web browser leaves it there
+  return request(`/hub/api/menu${page.host.browser ? "?launch=skip" : ""}`, { session: login?.session });
+}
+
+// A game's own address leads a normal web browser here, and the game opens once its player is logged in
+function wantedGame() {
+  const key = page.host.browser && page.host.login ? new URLSearchParams(location.search).get("game") : null;
+  return page.state.games.some((game) => game.key === key) ? key : null;
 }
 
 async function loadState() {
@@ -255,15 +316,17 @@ async function loadState() {
     } else if (e.status === 401) {
       showNotice("Your session expired. Close this activity and open it again.");
     } else {
-      showNotice(`Couldn't load the menu: ${e.message}`, loadState);
+      showNotice(`Couldn't load the menu: ${e.message}`, noticeButton("Try again", loadState));
     }
     return;
   }
   page.retried = false;
   if (page.host.inDiscord) {
     hideNotice();
+  } else if (page.host.browser) {
+    browserNotice();
   }
-  const launch = page.wentBack ? null : page.state.launch;
+  const launch = page.wentBack ? null : (page.state.launch ?? wantedGame());
   page.host.setGames(page.state.games);
   if (launch && page.host.canOpen(launch)) {
     openLaunch(launch);
@@ -285,7 +348,8 @@ function openLaunch(key) {
   doneLoading();
   applyLook(page.state.look);
   rememberLook(page.state.look);
-  if (page.host.gameKey !== key) {
+  // A game that began loading during the login may have opened before this device knew the player's own settings
+  if (!page.host.hasOpen(key)) {
     openGame(key);
   }
   mark("launched game opened");
@@ -294,6 +358,10 @@ function openLaunch(key) {
 // The bot restarted and forgot every session. The menu never reloads inside Discord (Discord allows one
 // toolkit handshake per Activity), so it asks the still-connected toolkit for a fresh login instead.
 async function sessionExpired() {
+  if (page.host.browser) {
+    location.replace("/?login=ended");
+    return;
+  }
   sounds.setInMenu(true);
   page.settings.close();
   page.retried = true;
@@ -307,22 +375,63 @@ async function sessionExpired() {
   await loadState();
 }
 
-function showNotice(text, retry) {
-  const box = $("notice");
-  box.replaceChildren(el("span", "", text));
-  if (retry) {
-    const button = el("button", "secondary", "Try again");
-    button.type = "button";
-    button.addEventListener("click", retry);
-    box.append(button);
-  }
-  box.hidden = false;
+function showNotice(text, ...controls) {
+  $("notice").replaceChildren(el("span", "", text), ...controls);
+  $("notice").hidden = false;
   layoutOrb();
+}
+
+function noticeButton(label, pressed, kind = "secondary") {
+  const button = el("button", kind, label);
+  button.type = "button";
+  button.addEventListener("click", pressed);
+  return button;
 }
 
 function hideNotice() {
   $("notice").hidden = true;
   layoutOrb();
+}
+
+// What a normal web browser still needs before its player can play: a login, then a server when there are several
+function browserNotice() {
+  const host = page.host;
+  if (host.login) {
+    hideNotice();
+  } else if (!host.servers) {
+    const game = new URLSearchParams(location.search).get("game");
+    const login = `${host.browser}/hub/login${game ? `?game=${encodeURIComponent(game)}` : ""}`;
+    showNotice(
+      host.problem ?? "Preview: log in to play online and to save settings.",
+      noticeButton("Log in with Discord", () => location.assign(login), "primary"),
+    );
+  } else if (host.servers.length) {
+    pickServer();
+  } else {
+    showNotice(host.problem);
+  }
+}
+
+// Scores, payouts and hidden games go by the server, so the player says which one
+function pickServer() {
+  const servers = el("select");
+  servers.setAttribute("aria-label", "Server");
+  servers.append(...page.host.servers.map((server) => option(server.id, server.name)));
+  servers.value = page.host.login?.player.guildId ?? page.host.servers[0].id;
+  const choice = el("div", "server-choice");
+  choice.append(servers, noticeButton("Play here", () => page.host.playIn(servers.value), "primary"));
+  showNotice("Pick a server to play in.", choice);
+}
+
+async function logOut() {
+  try {
+    await request("/hub/api/logout", { body: {} });
+  } catch (e) {
+    console.error(e);
+    showNotice(`Couldn't log out: ${e.message}`);
+    return;
+  }
+  location.replace("/");
 }
 
 // The cards, the pills, Join and a launch all come here. A game the player can't open on this device or in this place
@@ -332,6 +441,7 @@ function openGame(key, follow = null) {
     page.host.refuseOpen(key);
     return;
   }
+  page.arranger.close();
   page.settings.close();
   hideHover();
   page.selected = key;
@@ -351,13 +461,14 @@ function gameClosed() {
   sounds.play("back");
   sounds.playFile("menu");
   focusSelected();
-  refreshBadges();
+  refreshMenu();
 }
 
-// A game's currency line can change while it is open (an admin turns its payouts on or off), and inside Discord the
-// menu never loads again. So coming back asks once more, and changes only the badges, in place, so a click already
-// on its way to a card isn't lost
-async function refreshBadges() {
+// A game's currency line can change while it is open (an admin turns its payouts on or off), the player may have
+// arranged the menu on another device, and inside Discord the menu never loads again. So coming back from a game asks
+// once more, and so does arranging. The badges change in place, so a click already on its way to a card isn't lost
+async function refreshMenu() {
+  const { home } = page.state;
   let fresh;
   try {
     fresh = await request("/hub/api/menu?launch=skip", { session: page.host.login?.session });
@@ -372,6 +483,10 @@ async function refreshBadges() {
       game.economy = line;
       placeBadges(game.key, line);
     }
+  }
+  // An arrangement saved since the bot was asked is newer than this answer
+  if (page.state.home === home) {
+    page.arranger.refresh(fresh.home);
   }
 }
 
@@ -401,12 +516,15 @@ function applyLook(look) {
   const root = document.documentElement.style;
   root.setProperty("--accent", look.accent);
   root.setProperty("--on-accent", readableOn(look.accent));
+  root.setProperty("--text-scale", TEXT_SIZES[look.text]);
+  setComfort(look);
   document.body.dataset.background = look.background;
   document.body.dataset.theme = look.theme;
   if (look.theme === "orb") {
     page.tones = applyGlow(look.glow);
   }
   listenForRing(look.theme === "orb");
+  sounds.setMusic(look.music);
   sounds.setEnabled(look.theme === "orb" && look.sounds);
   sounds.setVolume(look.volume);
   frameRate.setEnabled(look.fps);
@@ -430,11 +548,17 @@ function render() {
   }
   doneLoading();
   page.host.setGames(page.state.games);
+  // A save in Settings may come through while the player already arranges. The cards then stay, with the one in hand,
+  // but each theme carries games in its own way, so another theme ends the arranging
+  if (page.state.look.theme !== document.body.dataset.theme) {
+    page.arranger.close();
+  }
   applyLook(page.state.look);
   rememberLook(page.state.look);
   renderHeader();
-  renderGames(page.state.games);
+  renderGames(page.arranger.isOpen());
   $("gear").hidden = page.state.tabs.length === 0;
+  $("arrange").hidden = !canArrange();
   $("hub-version").textContent = `ActivityHub ${page.state.version}`;
   peopleChanged();
 }
@@ -467,15 +591,72 @@ function renderHeader() {
   }
 }
 
-function renderGames(games) {
-  if (orbTheme()) {
-    renderOrb(games);
-  } else {
-    $("games").replaceChildren(...(games.length ? games.map(gameCard) : [emptyState()]));
+// A failed save after the player has left the arranging mode, until one gets through
+function arrangeNotice(text) {
+  const shown = page.unsavedNotice;
+  page.unsavedNotice = text;
+  if (text) {
+    showNotice(text);
+  } else if (shown && $("notice").textContent === shown) {
+    hideNotice();
   }
+}
+
+// Only a logged in player's order can be saved. The bot's own preview, outside Discord, has nobody
+function canArrange() {
+  return Boolean(page.state?.player && page.state.games.length);
+}
+
+// The games and folders as the player arranged them, without the games they hid, unless they are arranging now. With
+// `keep`, the cards and pods that show the same as before stay, and glide to their places
+function renderGames(keep = false) {
+  const items = shownItems(page.state.games, page.arranger.shown, page.arranger.isOpen());
+  page.folders = new Map(items.filter((item) => item.games).map((folder) => [folder.key, folder]));
+  const folder = page.folders.get(page.folder);
+  page.folder = folder ? folder.key : null;
+  document.body.classList.toggle("folder-open", Boolean(folder) && !orbTheme());
+  if (orbTheme()) {
+    renderOrb(folder ? [{ key: BACK, name: folder.name, folder }, ...folder.games] : withSettings(items), keep);
+  } else {
+    renderCards(items, folder, keep);
+  }
+  page.arranger.drawn();
   // Settings previews redraw the cards too, and the bubbles go back on them with the rest
   updateBubbles();
   fitCurrencyLines();
+}
+
+// What each card and pill shows, to tell which can stay as they are
+const faces = new WeakMap();
+
+// One card or pill for each item, in order. One that shows the same as before stays the same node, so its picture
+// doesn't load again and it can glide to its new place
+function fillItems(box, items, make) {
+  const old = new Map([...box.querySelectorAll(":scope > [data-key]")].map((node) => [node.dataset.key, node]));
+  const nodes = items.map((item) => {
+    const face = JSON.stringify([item, page.host.onlyOn(item.key)]);
+    const node = old.get(item.key);
+    if (node && faces.get(node) === face) {
+      return node;
+    }
+    const made = make(item);
+    faces.set(made, face);
+    return made;
+  });
+  const staying = new Set(nodes);
+  old.forEach((node) => staying.has(node) || node.remove());
+  let at = box.firstElementChild;
+  for (const node of nodes) {
+    // The one standing here has gone further on, and is put down when its turn comes
+    if (at !== node && at?.nextElementSibling === node) {
+      at = node;
+    }
+    if (at === node) {
+      at = node.nextElementSibling;
+    } else {
+      box.insertBefore(node, at);
+    }
+  }
 }
 
 // Each currency line shows only its coin when its row leaves too little room for a few of its words. Every class
@@ -508,7 +689,9 @@ function economyBadge(line) {
 function cardText(game) {
   const text = el("span", "text");
   text.append(el("span", "name", game.name));
-  if (game.description) {
+  if (game.games) {
+    text.append(el("span", "desc", gameCount(game.games)));
+  } else if (game.description) {
     text.append(el("span", "desc", game.description));
   }
   if (game.economy) {
@@ -519,6 +702,180 @@ function cardText(game) {
     text.append(el("span", "platform-note", note));
   }
   return text;
+}
+
+// ---------- The Standard theme's cards and folders ----------
+
+const GLIDE_MS = 220;
+const GLIDE_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+// The glides under way, to end them before the cards' new places are measured
+let glides = [];
+
+function renderCards(items, folder, keep) {
+  const games = $("games");
+  if (!keep) {
+    games.replaceChildren();
+  }
+  glideCards(keep, () => {
+    games.querySelector(":scope > .empty")?.remove();
+    fillItems(games, items, (item) => (item.games ? folderCard(item) : gameCard(item)));
+    if (!items.length) {
+      games.append(emptyState());
+    }
+    renderFolder(folder);
+  });
+}
+
+// Runs a change to the cards, then lets each glide from where it was to where it is now, and new ones grow in. Only
+// moves and fades, which the graphics chip does by itself, and only for cards that are on the screen
+function glideCards(keep, change) {
+  const cards = () => [...$("games").querySelectorAll(".card[data-key]")];
+  const places = () => new Map(cards().map((card) => [card, card.getBoundingClientRect()]));
+  const before = keep && !calm.matches ? places() : null;
+  change();
+  glides.forEach((one) => one.cancel());
+  glides = [];
+  if (!before) {
+    return;
+  }
+  const seen = (box) => box.bottom > 0 && box.top < window.innerHeight;
+  for (const [card, to] of places()) {
+    const from = before.get(card);
+    const timing = { duration: GLIDE_MS, easing: GLIDE_EASE };
+    if (!from && seen(to)) {
+      glides.push(card.animate([{ opacity: 0, transform: "scale(0.85)" }, { opacity: 1, transform: "none" }], timing));
+    } else if (from && (from.left !== to.left || from.top !== to.top) && (seen(from) || seen(to))) {
+      const start = `translate(${from.left - to.left}px, ${from.top - to.top}px)`;
+      glides.push(card.animate([{ transform: start }, { transform: "none" }], timing));
+    }
+  }
+}
+
+// Up to four of a folder's games side by side on a small tray: pictures on a card, icons on a pod or a compact row
+function folderTray(folder, kind) {
+  const tray = el("span", `${kind} tray`);
+  tray.setAttribute("aria-hidden", "true");
+  for (const game of folder.games.slice(0, TRAY)) {
+    const cell = el("span", "cell");
+    const picture = kind === "thumb" && game.thumbnail;
+    cell.append(picture ? thumbnail(game, () => cell.append(gameIcon(game))) : gameIcon(game));
+    tray.append(cell);
+  }
+  return tray;
+}
+
+const gameCount = (games) => `${games.length} ${games.length === 1 ? "game" : "games"}`;
+
+function folderCard(folder) {
+  const card = el("button", "card folder has-thumb");
+  card.type = "button";
+  card.dataset.key = folder.key;
+  card.append(folderTray(folder, "thumb"), folderTray(folder, "icon"), cardText(folder));
+  card.addEventListener("click", () => openFolder(folder.key));
+  return card;
+}
+
+// Opens a folder, or with null goes back from the open one to the menu
+function openFolder(key) {
+  const left = page.folder;
+  page.folder = key;
+  hideHover();
+  sounds.play(key ? "select" : "back");
+  if (orbTheme()) {
+    page.selected = key ? page.folders.get(key).games[0].key : (page.carried?.key ?? left);
+    if (key) {
+      // The way back shows above the first game
+      page.orbScroll = 0;
+    }
+    page.intro = true;
+    turnFins((key ? 1 : -1) * FIN_TURN);
+    renderGames();
+    focusSelected();
+    return;
+  }
+  const card = document.querySelector(`#games .card[data-key="${CSS.escape(key ?? left)}"]`);
+  const closing = key ? null : document.querySelector("#games .folder-view");
+  if (closing) {
+    // On its way out the box is only a picture: its cards are the menu's again
+    closing.className = "folder-view closing";
+    closing.querySelectorAll("[data-key]").forEach((node) => delete node.dataset.key);
+  }
+  renderGames(true);
+  if (key) {
+    growFolder(document.querySelector("#games .folder-view"), card, false);
+    document.querySelector("#games .folder-box").focus({ preventScroll: true });
+    return;
+  }
+  growFolder(closing, card, true);
+  focusCard(left);
+}
+
+// The box grows out of its card, and shrinks back into it
+function growFolder(view, card, away) {
+  const box = view.querySelector(".folder-box");
+  if (calm.matches || !card?.isConnected) {
+    if (away) {
+      view.remove();
+    }
+    return;
+  }
+  const [from, to] = [card.getBoundingClientRect(), box.getBoundingClientRect()];
+  const middle = (one) => [one.left + one.width / 2, one.top + one.height / 2];
+  const [[x, y], [bx, by]] = [middle(from), middle(to)];
+  const small = `translate(${x - bx}px, ${y - by}px) scale(${from.width / to.width})`;
+  const timing = { duration: GLIDE_MS, easing: GLIDE_EASE, fill: "both" };
+  if (away) {
+    Object.assign(timing, { duration: 160, direction: "reverse" });
+  }
+  view.querySelector(".folder-shade").animate([{ opacity: 0 }, { opacity: 1 }], timing);
+  const growing = box.animate([{ opacity: 0, transform: small }, { opacity: 1, transform: "none" }], timing);
+  growing.finished.then(() => (away ? view.remove() : growing.cancel()));
+}
+
+// Focus on a card shows its players after a moment, which only the player moving the focus asks for
+function focusCard(key) {
+  document.querySelector(`#games .card[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  clearTimeout(page.hoverTimer);
+}
+
+// The open folder: its games in a box over the menu, which dims and takes no presses meanwhile
+function renderFolder(folder) {
+  const games = $("games");
+  let view = games.querySelector(".folder-view:not(.closing)");
+  for (const card of games.querySelectorAll(":scope > .card")) {
+    card.inert = Boolean(folder);
+  }
+  if (!folder) {
+    view?.remove();
+    return;
+  }
+  if (!view) {
+    view = folderView();
+    games.append(view);
+  }
+  view.querySelector(".folder-title").textContent = folder.name;
+  const box = view.querySelector(".folder-box");
+  box.setAttribute("aria-label", folder.name);
+  box.style.setProperty("--across", clamp(folder.games.length, 2, 4));
+  fillItems(view.querySelector(".folder-games"), folder.games, gameCard);
+}
+
+function folderView() {
+  const view = el("div", "folder-view");
+  const shade = el("div", "folder-shade");
+  shade.addEventListener("click", () => openFolder(null));
+  const box = el("section", "folder-box");
+  box.tabIndex = -1;
+  const close = el("button", "icon-button");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close folder");
+  close.append(icon(document, "close"));
+  close.addEventListener("click", () => openFolder(null));
+  const head = el("header", "folder-head");
+  head.append(el("h2", "folder-title"), close);
+  box.append(head, el("div", "folder-games"));
+  view.append(shade, box);
+  return view;
 }
 
 // Grid and list cards show the thumbnail in place of the icon; compact cards keep the icon
@@ -587,37 +944,81 @@ const CAUGHT_CLICK_MS = 600;
 const FIN_NOTCH = 14;
 const FIN_TURN = 70;
 
-function renderOrb(games) {
+// Settings has no place in what the player arranges
+function withSettings(items) {
+  return page.state.tabs.length > 0 && !page.arranger.isOpen() ? [...items, SETTINGS_ITEM] : items;
+}
+
+function renderOrb(items, keep) {
+  const before = page.items;
+  page.items = items;
+  const keys = items.map((item) => item.key);
+  if (!keys.includes(page.selected)) {
+    // A game in a folder that is closed has its folder's pill, and anything else is gone
+    const folder = folderOf(page.arranger.home, page.selected);
+    page.selected = keys.includes(folder) ? folder : (keys.find((key) => key !== BACK) ?? null);
+  }
+  if (keep && $("orb-list")) {
+    updateRing(items, before);
+    return;
+  }
   // The pills are made again, so no finger or glide is turning them any more
   stopGlide();
   page.turning = false;
   page.swipe = null;
-  const items = page.state.tabs.length > 0 ? [...games, SETTINGS_ITEM] : games;
+  const row = page.carried ? page.carried.place - ringMiddle()[0] : 0;
   const list = el("div", "orb-list");
   list.id = "orb-list";
-  list.append(...items.map(orbPill));
+  fillItems(list, items, orbPill);
   const screen = orbScreen();
   screen.hidden = items.length === 0;
-  $("games").replaceChildren(list, orbArrow(-1), orbArrow(1), screen, ...(games.length ? [] : [emptyState()]));
-  const keys = items.map((item) => item.key);
-  if (!keys.includes(page.selected)) {
-    page.selected = keys.length ? keys[0] : null;
-  }
+  // A player who hid every game reads so on Settings' panel (screenFace)
+  const empty = page.state.games.length ? [] : [emptyState()];
+  $("games").replaceChildren(list, orbArrow(-1), orbArrow(1), screen, ...empty);
   const pill = selectedPill();
   if (pill) {
     selectPill(pill, true);
   }
   measureRing();
+  if (page.carried) {
+    // A pod in hand, brought out of a folder, stays where the finger has it
+    turnRow(Math.round(keys.indexOf(page.carried.key) - row - ringMiddle()[0]));
+    page.carried.place = ringMiddle()[0] + row;
+  }
   placePills();
   drawOrbWeb();
   if (page.intro && pill) {
     page.intro = false;
-    introPills([...list.children]);
+    const shown = [...list.querySelectorAll(".pill:not(.off-ring)")];
+    introPills(shown.filter((one) => one.dataset.key !== page.carried?.key));
     turnPanels(null, screen.querySelector(".screen-face"), true);
     turnArm(screen.querySelector(".screen-arm"), true);
   }
   // The pills glide between places from now on, but not into their first ones
   requestAnimationFrame(() => list.classList.add("placed"));
+}
+
+// The ring after a change to the arrangement. The pills that stay glide to their places, and the ring stays where it is
+// under a pod in hand, also when hidden games come in above it
+function updateRing(items, before) {
+  fillItems($("orb-list"), items, orbPill);
+  const at = (list, key) => list.findIndex((item) => item.key === key);
+  const held = page.carried?.key;
+  if (held && at(items, held) >= 0) {
+    const added = (list, old) => list.slice(0, at(list, held)).filter((item) => at(old, item.key) < 0).length;
+    const shift = added(items, before) - added(before, items);
+    page.pick += shift;
+    page.orbScroll += shift;
+  } else if (!held && !page.turning) {
+    page.pick = Math.max(0, at(items, page.selected));
+  }
+  measureRing();
+  const pill = selectedPill();
+  if (pill && !pill.classList.contains("selected")) {
+    selectPill(pill, true);
+  } else {
+    placePills();
+  }
 }
 
 // A part of a tab's picture (orb.css): its edge, with the lit fill and the dark fill over it
@@ -627,27 +1028,66 @@ function platePart(name) {
   return part;
 }
 
-// The pod holds the game's icon, or a cog for Settings, and the tab holds its name
+function pillKind(item) {
+  if (item.key === BACK) {
+    return "pill back-pill";
+  }
+  return item.key ? `card pill${item.games ? " folder" : ""}` : "pill settings-pill";
+}
+
+// The pod holds the game's icon, small ones of a folder's games, an arrow for the way back, or a cog for Settings
+function podIcon(item) {
+  if (item.key === BACK) {
+    const arrow = el("span", "back-icon");
+    arrow.append(icon(document, "back"));
+    return arrow;
+  }
+  if (item.games) {
+    return folderTray(item, "icon");
+  }
+  return item.key ? gameIcon(item) : gearIcon();
+}
+
+function pressPill(item) {
+  if (item.key === BACK || item.games) {
+    openFolder(item.games ? item.key : null);
+    return;
+  }
+  // A game this device can't open says so instead of opening, so it makes no opening sound
+  if (!item.key || page.host.canOpen(item.key)) {
+    sounds.play("select");
+  }
+  if (item.key) {
+    openGame(item.key);
+  } else {
+    page.settings.open();
+  }
+}
+
+// The tab holds the item's name. The way back out of a folder wears the folder's, so the ring says where it is
 function orbPill(item) {
-  const pill = el("button", item.key ? "card pill" : "pill settings-pill");
+  const pill = el("button", pillKind(item));
   pill.type = "button";
+  if (item.key === BACK) {
+    pill.setAttribute("aria-label", `Back from ${item.name}`);
+  }
   pill.dataset.key = item.key;
   pill.classList.toggle("wrong-platform", Boolean(item.key && page.host.onlyOn(item.key)));
   const pod = el("span", "pod");
   // The picker fades a lit copy of the icon in over the plain one (orb.css)
-  const icon = () => (item.key ? gameIcon(item) : gearIcon());
-  const lit = icon();
+  const lit = podIcon(item);
   lit.classList.add("lit-icon");
-  pod.append(icon(), lit);
+  pod.append(podIcon(item), lit);
   const plate = el("span", "plate");
   const view = el("span", "plate-window");
   view.append(platePart("plate-bg"));
   plate.append(platePart("plate-cap"), view, cardText(item));
   pill.append(pod, plate, el("span", "clamp"));
   // Pointing at a pill selects it once the mouse moves. When the list scrolls, the pills glide along the ring under
-  // a still mouse, and that isn't the player pointing
+  // a still mouse, and that isn't the player pointing. While arranging only a click selects, or the mouse would select
+  // others on its way to the buttons in the bar
   pill.addEventListener("pointermove", (event) => {
-    if (event.pointerType === "mouse" && !page.hoverHeld) {
+    if (event.pointerType === "mouse" && !page.hoverHeld && !page.arranger.isOpen()) {
       pointAt(pill);
     }
   });
@@ -658,17 +1098,7 @@ function orbPill(item) {
       selectPill(pill, page.touch);
     }
   });
-  pill.addEventListener("click", () => {
-    // A game this device can't open says so instead of opening, so it makes no opening sound
-    if (!item.key || page.host.canOpen(item.key)) {
-      sounds.play("select");
-    }
-    if (item.key) {
-      openGame(item.key);
-    } else {
-      page.settings.open();
-    }
-  });
+  pill.addEventListener("click", () => pressPill(item));
   return pill;
 }
 
@@ -796,15 +1226,18 @@ function placePills() {
     return;
   }
   const { row, rows } = page.ring;
-  const index = Math.max(0, pills.findIndex((pill) => pill.dataset.key === page.selected));
-  page.orbScroll = clamp(clamp(page.orbScroll, index - rows + 1, index), 0, pills.length - rows);
+  if (!page.carried) {
+    const index = Math.max(0, pills.findIndex((pill) => pill.dataset.key === page.selected));
+    page.orbScroll = clamp(page.orbScroll, index - rows + 1, index);
+  }
+  page.orbScroll = clamp(page.orbScroll, 0, pills.length - rows);
   const middle = (rows - 1) / 2;
   pills.forEach((pill, i) => {
-    const at = i - page.orbScroll;
+    const at = placeOf(pill, i) - page.orbScroll;
     placePill(pill, at - middle);
     pill.style.opacity = "";
     pill.style.removeProperty("--lit");
-    pill.classList.toggle("off-ring", at < 0 || at >= rows);
+    pill.classList.toggle("off-ring", at < -0.5 || at > rows - 0.5);
   });
   // Each arrow sits just past the end pod it leads from
   placeArrow("up", ringSpot(-middle), -1, page.orbScroll > 0, row);
@@ -818,19 +1251,76 @@ function placePills() {
 function placePicker(pills) {
   const { row, half } = page.ring;
   pills.forEach((pill, i) => {
-    const at = i - page.pick;
-    const shown = clamp(half + 1 - Math.abs(at), 0, 1);
+    const inHand = pill.dataset.key === page.carried?.key;
+    const at = placeOf(pill, i) - page.pick;
+    const shown = inHand ? 1 : clamp(half + 1 - Math.abs(at), 0, 1);
     placePill(pill, clamp(at, -half - 1, half + 1));
     pill.style.opacity = shown < 1 ? String(shown) : "";
     pill.classList.toggle("off-ring", shown < 0.5);
     pill.classList.toggle("lighting", Math.abs(at) < LIGHTING_ROWS);
-    const lit = String(Math.round(clamp(1 - Math.abs(at), 0, 1) * 100) / 100);
+    // A pod in hand is the lit one wherever it is
+    const near = page.carried ? Number(inHand) : clamp(1 - Math.abs(at), 0, 1);
+    const lit = String(Math.round(near * 100) / 100);
     if (pill.style.getPropertyValue("--lit") !== lit) {
       pill.style.setProperty("--lit", lit);
     }
   });
   placeArrow("up", ringSpot(-half), -1, page.pick > half + 0.5, row);
   placeArrow("down", ringSpot(half), 1, pills.length - 1 - page.pick > half + 0.5, row);
+}
+
+// ---------- A pod in hand (carry.js) ----------
+
+// A pill's place in the list, which for the one in hand is where the finger has it, part way between two others
+function placeOf(pill, index) {
+  return pill.dataset.key === page.carried?.key ? page.carried.place : index;
+}
+
+// The place in the middle of the ring, and how many rows it shows to each side
+function ringMiddle() {
+  const { half, rows } = page.ring;
+  return half === undefined ? [page.orbScroll + (rows - 1) / 2, (rows - 1) / 2] : [page.pick, half];
+}
+
+// The place in the list at a height on the screen
+function ringPlace(y) {
+  return ringMiddle()[0] + (y - page.ring.cy) / page.ring.row;
+}
+
+// The first and the last place on the ring
+function ringEnds() {
+  const [middle, reach] = ringMiddle();
+  return [Math.max(0, middle - reach), Math.min(pillCount() - 1, middle + reach)];
+}
+
+// A finger that turned or caught the ring is about to carry a pod, so the ring comes to rest
+function settleRing() {
+  page.swipe = null;
+  if (page.turning) {
+    stopTurning();
+  }
+}
+
+// Puts a pod where the finger has it, or with null lets it glide to its own place. Only the first and the last call of
+// a carry touch the other pills
+function carryPill(key, place) {
+  const holding = page.carried?.key === key;
+  page.carried = key === null ? null : { key, place };
+  const pill = holding && key !== null ? pillFor(key) : null;
+  if (pill) {
+    placePill(pill, place - ringMiddle()[0]);
+    return;
+  }
+  if (key === null) {
+    page.pick = Math.max(0, page.items.findIndex((item) => item.key === page.selected));
+  }
+  placePills();
+}
+
+function turnRow(step) {
+  page.pick = clamp(page.pick + step, 0, pillCount() - 1);
+  page.orbScroll += step;
+  placePills();
 }
 
 function placeArrow(name, [x, y], side, show, row) {
@@ -867,11 +1357,12 @@ function pointAt(pill) {
   selectPill(pill, page.touch);
 }
 
+function pillFor(key) {
+  return document.querySelector(`#games .pill[data-key="${CSS.escape(key)}"]`);
+}
+
 function selectedPill() {
-  if (page.selected === null) {
-    return null;
-  }
-  return document.querySelector(`#games .pill[data-key="${CSS.escape(page.selected)}"]`);
+  return page.selected === null ? null : pillFor(page.selected);
 }
 
 function selectPill(pill, quiet) {
@@ -890,9 +1381,10 @@ function selectPill(pill, quiet) {
   if (page.hoverKey && page.hoverKey !== page.selected) {
     hideHover();
   }
-  showOnScreen(page.state.games.find((game) => game.key === page.selected) || SETTINGS_ITEM, !quiet);
-  // A picker turns the selected game to its middle row, unless a finger or a glide is turning it there already
-  if (picking() && !page.turning) {
+  showOnScreen(page.items.find((item) => item.key === page.selected), !quiet);
+  // A picker turns the selected game to its middle row, unless a finger or a glide is turning it there already, or has
+  // the pod in hand
+  if (picking() && !page.turning && !page.carried) {
     page.pick = pills.indexOf(pill);
   }
   placePills();
@@ -901,6 +1393,7 @@ function selectPill(pill, quiet) {
     pulseOrb();
     turnFins(step * FIN_NOTCH);
   }
+  page.arranger.selected();
 }
 
 // The panel shows the new item at once, so the page always says what is selected. With a turn, the old panel
@@ -934,14 +1427,24 @@ function showOnScreen(item, turn) {
 function screenFace(item) {
   const face = el("div", "screen-face");
   const picture = el("div", "screen-picture");
-  if (item.thumbnail) {
+  const folder = item.folder ?? (item.games ? item : null);
+  if (folder) {
+    picture.append(folderTray(folder, "thumb"));
+  } else if (item.thumbnail) {
     picture.append(thumbnail(item, () => picture.append(screenIcon(item))));
   } else {
     picture.append(screenIcon(item));
   }
   const text = el("div", "screen-text");
   text.append(el("h2", "screen-name", item.name));
-  if (item.description) {
+  // The way back to the games stays even for a player who turned descriptions off
+  const hidAll = !item.key && page.state.games.length > 0 && !document.querySelector("#games .card");
+  if (hidAll) {
+    text.append(el("p", "screen-desc always", HID_ALL));
+  } else if (folder) {
+    const names = folder.games.map((game) => game.name).join(", ");
+    text.append(el("p", "screen-desc", item.key === BACK ? "Back to all your games." : names));
+  } else if (item.description) {
     text.append(el("p", "screen-desc", item.description));
   }
   if (item.economy) {
@@ -951,7 +1454,7 @@ function screenFace(item) {
   if (note) {
     text.append(el("p", "platform-note", note));
   }
-  if (item.key) {
+  if (item.key && item.key !== BACK) {
     const people = el("div", "screen-people");
     people.dataset.key = item.key;
     people.tabIndex = -1;
@@ -1023,11 +1526,16 @@ function focusOpener() {
   }
 }
 
-// The ring takes the arrow keys, the wheel and slides only while nothing covers it: a game, Settings, the people
-// panel or the hub's message box. A panel over it scrolls the usual way, and its keys stay its own
-function ringFree() {
+// A game, Settings, the people panel or the hub's message box is over the menu
+function covered() {
   const people = page.host.people;
-  return orbTheme() && !page.settings.isOpen() && !page.host.frame && !people.isOpen() && !people.isAsking();
+  return page.settings.isOpen() || Boolean(page.host.frame) || people.isOpen() || people.isAsking();
+}
+
+// The ring takes the arrow keys, the wheel and slides only while nothing covers it. A panel over it scrolls the usual
+// way, and its keys stay its own
+function ringFree() {
+  return orbTheme() && !covered();
 }
 
 // Up and down, the scroll wheel, or a swipe move between the pills like a controller. A tap opens a game without
@@ -1102,7 +1610,8 @@ function turnRing(event) {
   // A mouse wheel moves one pill per notch; a touchpad's many small turns add up to the same
   page.wheel += event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 33 : event.deltaY;
   if (Math.abs(page.wheel) >= WHEEL_STEP) {
-    moveSelection(Math.sign(page.wheel));
+    const turn = page.carried ? turnRow : moveSelection;
+    turn(Math.sign(page.wheel));
     page.wheel = 0;
   }
 }
@@ -1110,7 +1619,7 @@ function turnRing(event) {
 // Some phones still scroll or bounce the page under a finger, which would take the slide away from the ring, so a
 // slide holds the page still itself
 function holdStill(event) {
-  if (page.swipe) {
+  if (page.swipe || page.carried) {
     event.preventDefault();
   }
 }
@@ -1293,7 +1802,6 @@ function pillCount() {
   return document.querySelectorAll("#games .pill").length;
 }
 
-
 // A finger's press shows on the card, pod or button under it at once in the Orb, where nothing scrolls, and a moment
 // later in the Standard list, where a finger landing may be starting a scroll. It goes as soon as the finger slides,
 // and a quick tap's press stays for a moment. iPhones draw :active late or not at all, and can leave it stuck
@@ -1372,9 +1880,17 @@ function bindHeat() {
   sign.addEventListener("click", () => page.host.people.tell(HOT_NOTE));
 }
 
-// The included games are always installed, so an empty menu usually means games were turned off
+// The included games are always installed, so an empty menu usually means games were turned off, or the player hid
+// every one
 function emptyState() {
   const box = el("div", "empty");
+  if (page.state.games.length) {
+    const arrange = el("button", "secondary", "Arrange your games");
+    arrange.type = "button";
+    arrange.addEventListener("click", (event) => page.arranger.opened(event));
+    box.append(el("p", "", HID_ALL), arrange);
+    return box;
+  }
   box.append(el("p", "", "No games to play here yet."));
   if (page.state.tabs.includes("server")) {
     const help = "Turn games on in Settings, or install a game cog. Making your own? See DEVELOPERS.md in the ActivityHub cog.";
@@ -1389,10 +1905,26 @@ function menuPeople() {
   return page.host.presence.view(null);
 }
 
-// The others in this window playing a game
-function playing(key) {
-  return menuPeople().filter((person) => !person.you && person.game === key);
+// A game, or the games of a folder
+function gamesOf(key) {
+  return page.folders.get(key)?.games.map((game) => game.key) ?? [key];
 }
+
+// The others in this window playing a game, or any game of a folder, where each one's line starts with the game
+function playing(key) {
+  const games = gamesOf(key);
+  const people = menuPeople().filter((person) => !person.you && games.includes(person.game));
+  if (!page.folders.has(key)) {
+    return people;
+  }
+  return people.map((person) => ({ ...person, status: [person.gameName, person.status].filter(Boolean).join(": ") }));
+}
+
+function playingElsewhere(key) {
+  return gamesOf(key).reduce((sum, game) => sum + (page.host.presence.elsewhere[game] || 0), 0);
+}
+
+const nameOf = (key) => page.folders.get(key)?.name ?? page.host.gameName(key);
 
 function joinPerson(person) {
   page.host.join(person);
@@ -1472,8 +2004,7 @@ function updateBubbles() {
     }
     page.counts.set(key, count);
     bubble.textContent = count > 9 ? "9+" : String(count);
-    const game = page.state.games.find((item) => item.key === key);
-    bubble.setAttribute("aria-label", `${count} playing ${game ? game.name : key}`);
+    bubble.setAttribute("aria-label", `${count} playing ${nameOf(key)}`);
   }
   if (moved) {
     fitCurrencyLines();
@@ -1585,9 +2116,10 @@ function bindHover() {
   });
 }
 
+// While arranging, a card under the mouse or the keyboard is there to be moved
 function hoverSoon(card) {
   clearTimeout(page.hoverTimer);
-  if (page.hoverKey !== card.dataset.key) {
+  if (page.hoverKey !== card.dataset.key && !page.arranger.isOpen()) {
     page.hoverTimer = setTimeout(() => showHover(card.dataset.key, card), HOVER_MS);
   }
 }
@@ -1617,14 +2149,14 @@ function hoverParts(people, elsewhere) {
 
 function showHover(key, card = document.querySelector(`#games .card[data-key="${CSS.escape(key)}"]`)) {
   const people = playing(key);
-  const elsewhere = page.host.presence.elsewhere[key] || 0;
+  const elsewhere = playingElsewhere(key);
   if (!card || (!people.length && !elsewhere)) {
     hideHover();
     return;
   }
   const box = $("hover-people");
   drawPeople(box, JSON.stringify([key, people.map(rowSignature), elsewhere]), () => hoverParts(people, elsewhere));
-  box.setAttribute("aria-label", `Playing ${page.host.gameName(key)}`);
+  box.setAttribute("aria-label", `Playing ${nameOf(key)}`);
   box.hidden = false;
   page.hoverKey = key;
   placeHover(box, card);
@@ -1745,10 +2277,11 @@ function faceCount(others) {
   if (inside <= 0) {
     return Math.min(others, ROW_MAX);
   }
-  // The gear and the hot phone sign take no room while hidden, and the Orb has no gear (Settings is a pod there)
+  // The buttons and the hot phone sign take no room while hidden, and the Orb has no gear (Settings is a pod there)
   const spacing = parseFloat(barStyle.columnGap);
   const width = (node) => (node.offsetWidth ? node.offsetWidth + spacing : 0);
-  const beside = width($("gear")) + width($("hot"));
+  const buttons = [$("gear"), $("hot"), $("arrange"), document.querySelector(".arrange-head")];
+  const beside = buttons.reduce((sum, node) => sum + width(node), 0);
   const share = whoStyle.maxWidth.endsWith("%") ? (inside * parseFloat(whoStyle.maxWidth)) / 100 : Infinity;
   const gap = parseFloat(whoStyle.columnGap);
   // What the name and the row share: the badge and the gap after it come first, then the gap and margin before the row
@@ -1771,6 +2304,10 @@ function faceCount(others) {
 // link there is no list at all, and the row goes away with it
 function renderPeopleRow() {
   const row = $("people-row");
+  if (page.host.browser) {
+    renderBrowserRow(row);
+    return;
+  }
   const people = menuPeople();
   if (!page.host.inDiscord || !page.host.login || !people.length) {
     row.hidden = true;
@@ -1800,20 +2337,39 @@ function renderPeopleRow() {
   row.hidden = false;
 }
 
-// A phone's header has no room for the words, so the pill is only its icon
-function invitePill(compact) {
-  const invite = el("button", "invite-pill");
-  invite.type = "button";
-  if (compact) {
-    invite.classList.add("compact");
-    invite.append(icon(document, "invite"));
-    invite.title = "Invite friends";
-    invite.setAttribute("aria-label", "Invite friends");
-  } else {
-    invite.textContent = "Invite friends";
+// A normal web browser has no Discord window with people in it. Its player gets the way to another server there, and
+// the way out
+function renderBrowserRow(row) {
+  const { login, servers } = page.host;
+  row.hidden = !servers;
+  if (!servers) {
+    return;
   }
-  invite.addEventListener("click", () => page.host.invite());
-  return invite;
+  const compact = window.innerWidth < COMPACT_WIDTH;
+  drawPeople(row, `browser ${compact}`, () => [
+    ...(login && servers.length > 1 ? [headerPill("servers", "Switch server", pickServer, compact)] : []),
+    headerPill("leave", "Log out", logOut, compact),
+  ]);
+}
+
+function invitePill(compact) {
+  return headerPill("invite", "Invite friends", () => page.host.invite(), compact);
+}
+
+// A phone's header has no room for the words, so the pill is only its icon
+function headerPill(name, label, pressed, compact) {
+  const pill = el("button", "invite-pill");
+  pill.type = "button";
+  if (compact) {
+    pill.classList.add("compact");
+    pill.append(icon(document, name));
+    pill.title = label;
+    pill.setAttribute("aria-label", label);
+  } else {
+    pill.textContent = label;
+  }
+  pill.addEventListener("click", pressed);
+  return pill;
 }
 
 function peopleStack(others, faces) {
@@ -1876,7 +2432,7 @@ function screenParts(people, elsewhere) {
 // The Orb screen's "Playing now" for the game it shows
 function fillScreenPeople(box) {
   const people = playing(box.dataset.key);
-  const elsewhere = page.host.presence.elsewhere[box.dataset.key] || 0;
+  const elsewhere = playingElsewhere(box.dataset.key);
   const shown = JSON.stringify([people.slice(0, SCREEN_MAX).map(rowSignature), people.length, elsewhere]);
   const drew = drawPeople(box, shown, () => screenParts(people, elsewhere));
   box.hidden = !people.length && !elsewhere;

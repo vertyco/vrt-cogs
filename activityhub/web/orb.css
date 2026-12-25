@@ -55,7 +55,7 @@ body[data-theme="orb"] {
   --plate-h: calc(var(--pod) * 0.68);
   --tab-width: clamp(170px, 20vw, 320px);
   --screen-w: clamp(190px, 28vw, 480px);
-  --screen-right: max(20px, 3.5vw);
+  --screen-right: max(20px, 3.5vw, var(--safe-right));
   /* The arm's size, and where along the panel's top edge its wrist holds on */
   --arm-size: calc(var(--screen-w) * 0.78);
   --arm-at: 50%;
@@ -439,6 +439,18 @@ body[data-theme="orb"] .notice {
   background: rgb(var(--orb-deep) / 0.8);
 }
 
+/* A login or a server to pick in a normal web browser: over the arm holding the screen, and beside the screen itself
+   on a phone held sideways, where there is no room above it */
+body[data-theme="orb"] .notice:has(.primary) {
+  z-index: 1;
+}
+
+@media (max-height: 480px) and (min-aspect-ratio: 4/5) {
+  body[data-theme="orb"] .notice:has(.primary) {
+    max-width: calc(100vw - var(--screen-w) - var(--screen-right) - 32px);
+  }
+}
+
 /* ---------- The menu: pods on the ring ---------- */
 
 .games.orb-menu {
@@ -797,7 +809,7 @@ body[data-theme="orb"] .notice {
 .orb-menu .pill .name {
   overflow: hidden;
   font-family: var(--display);
-  font-size: clamp(0.8rem, calc(var(--plate-h) * 0.5), 1.5rem);
+  font-size: clamp(0.8rem, calc(var(--plate-h) * 0.5 * var(--text-scale, 1)), 1.5rem);
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -1241,7 +1253,7 @@ body[data-theme="orb"] .notice {
   line-height: 1.35;
 }
 
-.no-details .screen-desc {
+.no-details .screen-desc:not(.always) {
   display: none;
 }
 
@@ -1365,7 +1377,8 @@ body[data-theme="orb"] .notice {
 @media (max-aspect-ratio: 4/5) {
   body[data-theme="orb"] {
     --screen-top: calc(var(--head, calc(72px + var(--safe-top))) + 6px);
-    --screen-h: 150px;
+    /* 150px at the normal text size, and taller for larger text, which would run into the Select prompt */
+    --screen-h: 9.375rem;
     --band-top: calc(var(--screen-top) + var(--screen-h));
     --band-bottom: calc(100vh - var(--safe-bottom));
     /* The orb grows to fill the space below the panel, up to the screen's width, and sits far enough left that
@@ -1509,15 +1522,9 @@ body[data-theme="orb"] .tab[aria-selected="true"] {
 
 /* Only the color: a select's arrow is a background picture too (menu.css) */
 body[data-theme="orb"] select,
-body[data-theme="orb"] .order-row,
 body[data-theme="orb"] .switch {
   border: 1px solid rgb(var(--orb-light) / 0.2);
   background-color: rgb(var(--orb-deep) / 0.85);
-}
-
-body[data-theme="orb"] .order-row.dragging {
-  border-color: rgb(var(--orb-light) / 0.6);
-  background-color: rgb(var(--orb-dark));
 }
 
 body[data-theme="orb"] .switch input {
@@ -1529,8 +1536,8 @@ body[data-theme="orb"] .switch input:checked {
   box-shadow: 0 0 10px rgb(var(--orb-main) / 0.5);
 }
 
-/* With their letters a little closer together, the five tabs fit on two rows of an upright phone and on one row of
-   a sideways one */
+/* With their letters a little closer together, the tabs fit on two rows of an upright phone and on one row of a
+   sideways one */
 @media (max-width: 480px), (max-height: 480px) {
   body[data-theme="orb"] .tab {
     padding: 8px 7px;
@@ -1563,52 +1570,14 @@ body[data-theme="orb"] .launch-name {
   text-shadow: 0 0 10px rgb(var(--orb-main) / 0.45);
 }
 
-/* The menu sounds' volume, under their switch: a thin track lit with the glow up to the knob. The box is a finger's
-   height though the track is thin */
-.volume {
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.volume::-webkit-slider-runnable-track {
-  height: 8px;
-  border: 1px solid rgb(var(--orb-light) / 0.3);
-  border-radius: 4px;
-  background: linear-gradient(90deg, rgb(var(--orb-light)) var(--level, 100%), rgb(var(--orb-light) / 0.14) 0);
-}
-
-.volume::-moz-range-track {
-  height: 8px;
-  border: 1px solid rgb(var(--orb-light) / 0.3);
-  border-radius: 4px;
-  background: linear-gradient(90deg, rgb(var(--orb-light)) var(--level, 100%), rgb(var(--orb-light) / 0.14) 0);
-}
-
-/* Centered on the track's 8 px inside its border: (8 - 22) / 2 */
-.volume::-webkit-slider-thumb {
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
-  border: 2px solid rgb(var(--orb-white));
-  border-radius: 50%;
-  background: rgb(var(--orb-main));
-  box-shadow: 0 0 10px rgb(var(--orb-main) / 0.7);
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.volume::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
-  border: 2px solid rgb(var(--orb-white));
-  border-radius: 50%;
-  background: rgb(var(--orb-main));
-  box-shadow: 0 0 10px rgb(var(--orb-main) / 0.7);
+/* A volume slider (menu.css) lit with the glow */
+body[data-theme="orb"] .volume {
+  --track-lit: rgb(var(--orb-light));
+  --track-rest: rgb(var(--orb-light) / 0.14);
+  --rim: rgb(var(--orb-light) / 0.3);
+  --knob: rgb(var(--orb-main));
+  --knob-rim: rgb(var(--orb-white));
+  --knob-glow: 0 0 10px rgb(var(--orb-main) / 0.7);
 }
 
 body[data-theme="orb"] .primary {
@@ -1644,6 +1613,7 @@ body[data-theme="orb"] .swatch[aria-pressed="true"] {
 
   .orb-list.placed .pill,
   .orb-menu .orb-list.picker.placed .pill,
+  .orb-list.placed .plate-bg,
   .orb-arrow,
   .orb-fins,
   .orb-scene,

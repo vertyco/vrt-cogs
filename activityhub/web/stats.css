@@ -58,7 +58,8 @@
 .stats-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.85rem;
+  /* Five columns fit a 320 px phone at 13.6 px, so larger text only grows as far as the screen has room */
+  font-size: min(0.85rem, 4.25vw);
   font-variant-numeric: tabular-nums;
 }
 

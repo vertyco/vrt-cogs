@@ -25,6 +25,8 @@ class ActivityContext:
     room_id: str = ""
     # For is_admin and is_mod. Games use their own self.bot, so the docs leave it out
     bot: t.Any = field(default=None, repr=False, compare=False)
+    # The login (browser.py) of a player in a normal web browser, or None inside Discord. Only the hub uses it
+    login: t.Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if not self.room_id:
@@ -36,7 +38,7 @@ class ActivityContext:
 
     @property
     def channel(self) -> discord.abc.GuildChannel | discord.Thread | None:
-        """The server channel or thread the Activity runs in, or None outside a server"""
+        """The server channel or thread the Activity runs in, or None outside a server and in a normal web browser"""
         if self.guild is None or self.channel_id is None:
             return None
         return self.guild.get_channel_or_thread(self.channel_id)
@@ -92,6 +94,9 @@ class SessionStore:
             del self.sessions[token]
             return None
         return session
+
+    def end(self, token: str) -> None:
+        self.sessions.pop(token, None)
 
     def prune(self) -> None:
         now = self.clock()

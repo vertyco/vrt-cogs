@@ -8,11 +8,16 @@
     <link rel="stylesheet" href="menu.css" />
     <link rel="stylesheet" href="orb.css" />
     <link rel="stylesheet" href="stats.css" />
+    <link rel="stylesheet" href="arrange.css" />
     <!-- Every script up front, so the browser fetches them together instead of one import at a time -->
     <link rel="modulepreload" href="menu.js" />
     <link rel="modulepreload" href="dom.js" />
     <link rel="modulepreload" href="settings.js" />
+    <link rel="modulepreload" href="arrange.js" />
+    <link rel="modulepreload" href="carry.js" />
+    <link rel="modulepreload" href="home.js" />
     <link rel="modulepreload" href="host.js" />
+    <link rel="modulepreload" href="comfort.js" />
     <link rel="modulepreload" href="presence.js" />
     <link rel="modulepreload" href="people.js" />
     <link rel="modulepreload" href="sdk.js" />
@@ -47,7 +52,22 @@
         </div>
         <button id="hot" class="icon-button hot-sign" type="button" aria-label="Phone running hot: background paused">
         </button>
+        <button
+          id="arrange"
+          class="icon-button arrange"
+          type="button"
+          title="Arrange your games"
+          aria-label="Arrange your games"
+          hidden
+        ></button>
         <button id="gear" class="icon-button gear" type="button" aria-label="Settings" hidden></button>
+        <!-- In the place of everything above while the player arranges their games (arrange.js) -->
+        <div class="arrange-head" role="group" aria-label="Arrange your games">
+          <h1 class="arrange-title"><span>Arrange<span> your games</span></span></h1>
+          <button id="arrange-undo" class="icon-button" type="button" title="Undo" aria-label="Undo"></button>
+          <button id="arrange-reset" class="secondary" type="button" title="A to Z, no folders, nothing hidden">Reset</button>
+          <button id="arrange-done" class="primary" type="button">Done</button>
+        </div>
       </header>
       <div id="notice" class="notice" hidden></div>
       <!-- Placeholders the first menu replaces. Only the Standard theme shows them (menu.css) -->
@@ -59,6 +79,20 @@
         <div class="skeleton"></div>
         <div class="skeleton"></div>
       </main>
+      <!-- What can be done with the chosen game or folder, for everyone who doesn't drag (arrange.js) -->
+      <div id="tools" class="tools" role="group" aria-label="Chosen game">
+        <span id="tools-name" class="tools-name"></span>
+        <p id="tools-say" class="tools-say" role="status"></p>
+        <button id="save-again" class="secondary" type="button" hidden>Try again</button>
+        <div id="tools-row" class="tools-row" hidden>
+          <input id="folder-name" class="folder-name" type="text" aria-label="Folder name" autocomplete="off" />
+          <select id="folder-pick"></select>
+          <button id="move-earlier" class="icon-button" type="button"></button>
+          <button id="move-later" class="icon-button" type="button"></button>
+          <button id="hide-game" class="icon-button" type="button"></button>
+          <button id="open-folder" class="secondary" type="button">Open</button>
+        </div>
+      </div>
       <div id="scrim" class="scrim"></div>
       <aside id="panel" class="panel" aria-label="Settings" aria-hidden="true">
         <div class="panel-head">

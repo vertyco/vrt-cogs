@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import pytest
@@ -11,6 +12,7 @@ from activityhub.tests.fakes import (
     MEMBER_ID,
     OWNER_ID,
     DemoCog,
+    FakeValue,
     add_hiding_game,
     session_headers,
     write_demo_web,
@@ -27,6 +29,15 @@ async def menu(client, headers=None):
 async def save(client, headers, body):
     resp = await client.post("/hub/api/settings", json=body, headers=headers)
     return resp.status, await resp.json()
+
+
+async def arrange(client, headers, was, home):
+    resp = await client.post("/hub/api/home", json={"was": was, "home": home}, headers=headers)
+    return resp.status, await resp.json()
+
+
+def home(order=(), folders=(), hidden=()):
+    return {"order": list(order), "folders": list(folders), "hidden": list(hidden)}
 
 
 def keys(state):
@@ -71,9 +82,14 @@ async def test_member_state(client, hub, demo, second):
         "sounds": True,
         "fps": True,
         "volume": 100,
+        "music": True,
+        "gameVolume": 100,
+        "motion": "device",
+        "text": "normal",
     }
+    assert state["home"] == home()
     assert state["looks"]["guild"] == {"layout": "list"} and state["looks"]["user"] == {"layout": "compact"}
-    assert state["tabs"] == ["look", "order"] and state["switches"] == []
+    assert state["tabs"] == ["look"] and state["switches"] == []
 
 
 @pytest.mark.asyncio
@@ -103,10 +119,11 @@ async def test_server_save_keeps_its_choice_for_games_off_everywhere(client, hub
 
 
 @pytest.mark.asyncio
-async def test_player_order_is_used(client, hub, demo, second):
-    await hub.config.user_from_id(MEMBER_ID).order.set(["demo"])
+async def test_the_games_come_a_to_z_with_the_players_arrangement_beside_them(client, hub, demo, second):
+    # An order saved before there were folders, with a game whose cog isn't loaded now
+    await hub.config.user_from_id(MEMBER_ID).order.set(["demo", "gone"])
     status, state = await menu(client, session_headers(hub))
-    assert keys(state) == ["demo", "second"]
+    assert keys(state) == ["second", "demo"] and state["home"] == home(["demo", "gone"])
 
 
 @pytest.mark.asyncio
@@ -114,17 +131,17 @@ async def test_dm_player_sees_every_game_and_no_server_tab(client, hub, demo, se
     await hub.config.guild_from_id(GUILD_ID).disabled.set(["second"])
     status, state = await menu(client, session_headers(hub, guild_id=None))
     assert keys(state) == ["second", "demo"]
-    assert state["tabs"] == ["look", "order"] and state["looks"]["guild"] == {}
+    assert state["tabs"] == ["look"] and state["looks"]["guild"] == {}
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "user_id, tabs",
     [
-        (MANAGER_ID, ["look", "order", "server", "stats"]),
-        (ADMIN_ID, ["look", "order", "server", "stats"]),
-        (GUILD_OWNER_ID, ["look", "order", "server", "stats"]),
-        (OWNER_ID, ["look", "order", "server", "defaults", "stats"]),
+        (MANAGER_ID, ["look", "server", "stats"]),
+        (ADMIN_ID, ["look", "server", "stats"]),
+        (GUILD_OWNER_ID, ["look", "server", "stats"]),
+        (OWNER_ID, ["look", "server", "defaults", "stats"]),
     ],
 )
 async def test_tabs_and_switches_by_permission(client, hub, demo, second, user_id, tabs):
@@ -194,37 +211,133 @@ async def test_bad_look_is_refused_and_nothing_is_saved(client, hub):
     assert hub.config.users[MEMBER_ID]["look"] == {"layout": "list"}
 
 
-@pytest.mark.asyncio
-async def test_save_my_order_keeps_installed_games(client, hub, demo, second):
-    status, state = await save(client, session_headers(hub), {"tab": "order", "order": ["second", "gone", "demo"]})
-    assert status == 200 and keys(state) == ["second", "demo"]
-    assert hub.config.users[MEMBER_ID]["order"] == ["second", "demo"]
+FUN = {"id": "fun", "name": "Fun", "games": ["demo"]}
 
 
 @pytest.mark.asyncio
-async def test_save_my_order_keeps_the_places_of_games_that_are_off_here(client, hub, demo, second):
+async def test_a_player_arranges_their_own_menu(client, hub, demo, second):
+    headers = session_headers(hub)
+    mine = home(["demo", "second"], [FUN], ["second"])
+    assert await arrange(client, headers, home(), mine) == (200, {"saved": True, "home": mine})
+    # Hidden games and games in folders stay in the list, so people lists can name them and Join opens them
+    status, state = await menu(client, headers)
+    assert state["home"] == mine and keys(state) == ["second", "demo"]
+    # It follows the player everywhere, and is nobody else's
+    assert (await menu(client, session_headers(hub, guild_id=None)))[1]["home"] == mine
+    assert (await menu(client, session_headers(hub, user_id=MANAGER_ID)))[1]["home"] == home()
+    # Reset
+    assert await arrange(client, headers, mine, home()) == (200, {"saved": True, "home": home()})
+    assert (await menu(client, headers))[1]["home"] == home()
+
+
+@pytest.mark.asyncio
+async def test_an_arrangement_made_from_an_older_one_is_not_saved(client, hub, demo, second):
+    headers = session_headers(hub)
+    newest = home(["second", "demo"], [FUN])
+    await arrange(client, headers, home(), newest)
+    # The player's other device still has the menu from before, or says nothing about what it has
+    for was in (home(), home(["second", "demo"]), None):
+        assert await arrange(client, headers, was, home(hidden=["demo"])) == (200, {"saved": False, "home": newest})
+    assert (await menu(client, headers))[1]["home"] == newest
+
+
+@pytest.mark.asyncio
+async def test_two_devices_that_save_at_once_dont_mix(client, hub, demo, second, monkeypatch):
+    set_now = FakeValue.set
+
+    async def set_slowly(value, new):
+        await asyncio.sleep(0.01)
+        await set_now(value, new)
+
+    monkeypatch.setattr(FakeValue, "set", set_slowly)
+    headers = session_headers(hub)
+    phone, computer = home(["demo", "second"], [FUN]), home(["second", "demo"], hidden=["demo"])
+    replies = await asyncio.gather(*(arrange(client, headers, home(), mine) for mine in (phone, computer)))
+    kept = (await menu(client, headers))[1]["home"]
+    assert kept in (phone, computer)
+    assert sorted(reply["saved"] for _, reply in replies) == [False, True]
+    assert [reply["home"] for _, reply in replies] == [kept, kept]
+
+
+@pytest.mark.asyncio
+async def test_games_that_are_off_or_not_loaded_keep_their_places(client, hub, demo, second):
     await hub.config.guild_from_id(GUILD_ID).disabled.set(["second"])
-    await hub.config.user_from_id(MEMBER_ID).order.set(["second", "gone", "demo"])
-    status, state = await save(client, session_headers(hub), {"tab": "order", "order": ["demo"]})
-    assert status == 200 and keys(state) == ["demo"]
+    folder = {"id": "fun", "name": "Fun", "games": ["second", "gone"]}
+    await hub.config.user_from_id(MEMBER_ID).order.set(["second", "gone"])
+    await hub.config.user_from_id(MEMBER_ID).folders.set([folder])
+    was = home(["second", "gone"], [folder])
+    mine = home(["demo", "second", "gone"], [folder], ["second"])
+    assert await arrange(client, session_headers(hub), was, mine) == (200, {"saved": True, "home": mine})
+
+
+@pytest.mark.asyncio
+async def test_a_game_nobody_told_the_player_about_is_not_saved(client, hub, demo, tmp_path):
+    await add_hiding_game(hub, tmp_path / "secret", MANAGER_ID)
+    sent = home(["secret", "demo", "made-up"], [{"id": "x", "name": "X", "games": ["secret"]}], ["secret"])
+    # Answering with it would say that it is installed
+    assert await arrange(client, session_headers(hub), home(), sent) == (200, {"saved": True, "home": home(["demo"])})
+    status, reply = await arrange(client, session_headers(hub, user_id=MANAGER_ID), home(), sent)
+    assert reply["home"]["order"] == ["secret", "demo"] and reply["home"]["hidden"] == ["secret"]
+
+
+@pytest.mark.asyncio
+async def test_nobody_can_arrange_another_players_menu(client, hub, demo, second):
+    theirs = home(["demo"], [FUN])
+    await arrange(client, session_headers(hub, user_id=MANAGER_ID), home(), theirs)
+    body = {"was": theirs, "home": home(["second"]), "user": str(MANAGER_ID), "player": {"id": str(MANAGER_ID)}}
+    for headers in ({}, {"Authorization": "Bearer nope"}):
+        assert (await client.post("/hub/api/home", json=body, headers=headers)).status == 401
+    resp = await client.post(f"/hub/api/home?user={MANAGER_ID}", json=body, headers=session_headers(hub))
+    assert await resp.json() == {"saved": False, "home": home()}
+    assert hub.config.users[MANAGER_ID]["order"] == ["demo"] and hub.config.users[MANAGER_ID]["folders"] == [FUN]
+
+
+@pytest.mark.asyncio
+async def test_a_bad_arrangement_is_refused_and_nothing_is_saved(client, hub, demo, second):
+    headers = session_headers(hub)
+    mine = home(["demo"], [FUN], ["second"])
+    await arrange(client, headers, home(), mine)
+    bad = [
+        None,
+        [],
+        home(order=[3]),
+        {**mine, "hidden": "demo"},
+        home(["second"], [{**FUN, "id": "../x"}]),
+        {"order": []},
+    ]
+    for sent in bad:
+        status, reply = await arrange(client, headers, mine, sent)
+        assert status == 400 and reply["error"]
+    for text in ("{", "[]", "7"):
+        assert (await client.post("/hub/api/home", data=text, headers=headers)).status == 400
+    assert (await menu(client, headers))[1]["home"] == mine
+
+
+@pytest.mark.asyncio
+async def test_a_broken_saved_arrangement_opens_the_menu_and_can_be_saved_over(client, hub, demo, second):
+    saved = hub.config.user_from_id(MEMBER_ID)
+    await saved.order.set({"demo": 1})
+    await saved.folders.set(["demo", {"id": 3}])
+    await saved.hidden.set(["demo"])
+    headers = session_headers(hub)
+    status, state = await menu(client, headers)
+    assert status == 200 and keys(state) == ["second", "demo"] and state["home"] == home(hidden=["demo"])
+    mine = home(["demo", "second"], [FUN])
+    assert (await arrange(client, headers, state["home"], mine))[1] == {"saved": True, "home": mine}
     assert hub.config.users[MEMBER_ID]["order"] == ["demo", "second"]
 
 
 @pytest.mark.asyncio
-async def test_reset_my_order_goes_back_to_alphabetical(client, hub, demo, second):
-    await hub.config.user_from_id(MEMBER_ID).order.set(["demo", "second"])
-    status, state = await save(client, session_headers(hub), {"tab": "order", "order": None})
-    # "Alpha Game" is the second game's name, so it sorts first
-    assert status == 200 and keys(state) == ["second", "demo"]
-    assert hub.config.users[MEMBER_ID]["order"] == []
+async def test_the_order_is_no_settings_tab(client, hub, demo):
+    assert (await save(client, session_headers(hub), {"tab": "order", "order": ["demo"]}))[0] == 403
 
 
 @pytest.mark.asyncio
 async def test_a_manager_who_left_the_server_loses_the_server_tab(client, hub, demo):
     headers = session_headers(hub, user_id=MANAGER_ID)
-    assert (await menu(client, headers))[1]["tabs"] == ["look", "order", "server", "stats"]
+    assert (await menu(client, headers))[1]["tabs"] == ["look", "server", "stats"]
     del hub.bot.guilds[GUILD_ID].members[MANAGER_ID]
-    assert (await menu(client, headers))[1]["tabs"] == ["look", "order"]
+    assert (await menu(client, headers))[1]["tabs"] == ["look"]
     assert (await save(client, headers, {"tab": "server", "disabled": ["demo"]}))[0] == 403
 
 
@@ -233,7 +346,7 @@ async def test_the_server_owner_always_gets_the_server_tab(client, hub, demo):
     # Even when the member cache doesn't have them, like a bot without the members intent
     del hub.bot.guilds[GUILD_ID].members[GUILD_OWNER_ID]
     headers = session_headers(hub, user_id=GUILD_OWNER_ID)
-    assert (await menu(client, headers))[1]["tabs"] == ["look", "order", "server", "stats"]
+    assert (await menu(client, headers))[1]["tabs"] == ["look", "server", "stats"]
     assert (await save(client, headers, {"tab": "server", "look": {"theme": "standard"}}))[0] == 200
     assert hub.config.guilds[GUILD_ID]["look"] == {"theme": "standard"}
 

@@ -21,6 +21,8 @@ from activityhub.tests.fakes import (
 
 READY = {"activityhub": "ready"}
 PING = {"activityhub": "ping"}
+# More brackets in each other than any JSON reader goes into
+TOO_DEEP = "[" * 5000
 
 
 class RoomCog(DemoCog):
@@ -123,6 +125,7 @@ async def test_messages_reach_the_game(client, hub, demo):
     await ws.send_json({"a": 1})
     assert await next_json(ws) == {"echo": {"a": 1}}
     await ws.send_str("not json")
+    await ws.send_str(TOO_DEEP)
     await ws.send_json("plain")
     assert await next_json(ws) == {"echo": "plain"}
     await ws.close()
@@ -205,7 +208,9 @@ async def test_no_session_in_time_closes_4001(client, demo, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("first", [{"session": "nope"}, {"session": 5}, ["x"], "hello"])
+@pytest.mark.parametrize(
+    "first", [{"session": "nope"}, {"session": 5}, ["x"], "hello", pytest.param(TOO_DEEP, id="too deep")]
+)
 async def test_bad_first_message_closes_4001(client, demo, first):
     ws = await client.ws_connect("/games/demo/ws")
     if isinstance(first, str):

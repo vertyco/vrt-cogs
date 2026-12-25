@@ -198,18 +198,26 @@ def test_the_people_list_empties_when_the_menu_link_closes_for_good(driver, live
     assert driver.execute_script("return window.testHost.presence.conn") is None
 
 
-def test_a_refused_login_does_not_end_the_session(driver, live):
+@pytest.mark.parametrize("refused_by", ["the bot", "Discord"])
+def test_a_refused_login_does_not_end_the_session(driver, live, refused_by):
     open_host(driver, live)
     eventually(lambda: me(live) is not None)
+    driver.execute_script("window.testHost.openGame('demo')")
+    # From here on the game asks the bot nothing, so only the menu link finds the login gone
+    wait_for(driver, "document.getElementById('game-frame').contentWindow.demo?.done")
 
     async def refuse(code):
         return None
 
-    live.server.exchange_code = refuse
+    if refused_by == "the bot":
+        live.server.exchange_code = refuse
+    else:
+        driver.execute_script("window.fakeDiscord.failAuthorize = true")
     close_links(live, 1001, restart=True)
     seen = wait_for_console(driver, "the menu link closed")
     assert any("couldn't log in again" in line for line in seen)
     assert driver.execute_script("return document.body.dataset.expired") is None
+    assert driver.execute_script("return window.testHost.gameKey") == "demo"
     # The first wait was 15 s, and the next try would wait twice that
     assert driver.execute_script("return window.testHost.presence.retryMs") == 30000
 

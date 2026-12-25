@@ -34,17 +34,18 @@ class ActivityHub(Commands, commands.Cog, metaclass=CompositeMetaClass):
     """
 
     __author__ = "Vertyco"
-    __version__ = "0.21.0"
+    __version__ = "0.22.0"
 
     def __init__(self, bot: Red):
         super().__init__()
         self.bot: Red = bot
         self.config = Config.get_conf(self, identifier=117, force_registration=True)
+        # browser_url is the hub's own address while players may log in from a normal web browser, and empty otherwise
         self.config.register_global(
-            host=DEFAULT_HOST, port=DEFAULT_PORT, look={}, disabled=[], payouts={}, economy_labels=True
+            host=DEFAULT_HOST, port=DEFAULT_PORT, look={}, disabled=[], payouts={}, economy_labels=True, browser_url=""
         )
         self.config.register_guild(look={}, disabled=[], payouts={}, economy_labels=True)
-        self.config.register_user(look={}, order=[], cashed={})
+        self.config.register_user(look={}, order=[], folders=[], hidden=[], cashed={})
         self.config.register_member(best={}, cashed={})
         self.registry = GameRegistry(self.__version__)
         self.sessions = SessionStore()
@@ -68,6 +69,7 @@ class ActivityHub(Commands, commands.Cog, metaclass=CompositeMetaClass):
         for guild_id, members in (await self.config.all_members()).items():
             if user_id in members:
                 await self.config.member_from_ids(guild_id, user_id).clear()
+        await self.server.browser.forget_user(user_id)
         self.sessions.forget_user(user_id)
         self.launches.forget_user(user_id)
         self.playlog.forget_user(user_id)

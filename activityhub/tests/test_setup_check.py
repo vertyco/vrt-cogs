@@ -27,15 +27,20 @@ from activityhub.common.setup_check import (
     FAIL,
     PASS,
     WARN,
+    check_browser,
     check_everywhere,
     check_games,
     check_mapping,
     check_secret,
     check_server,
     normalize_host,
+    public_origin,
     public_result,
 )
 from activityhub.tests.fakes import APP_ID, DemoCog, make_hub, register, write_demo_web
+
+
+ORIGIN = "https://games.example.com"
 
 
 @pytest.mark.parametrize("typed", ["games.example.com", "https://games.example.com/", " http://games.example.com// "])
@@ -214,6 +219,9 @@ async def test_run_checks_tests_the_mapping_through_discord(monkeypatch):
     results = await setup_check.run_checks(hub, None, "!")
     assert pinged == [f"https://{APP_ID}.discordsays.com"]
     assert len(results) == 6
+    hub.config.globals["browser_url"] = ORIGIN
+    results = await setup_check.run_checks(hub, None, "!")
+    assert [text for status, text in results if "Browser play" in text and status == FAIL] and len(results) == 7
 
 
 @pytest.mark.asyncio
@@ -224,6 +232,52 @@ async def test_check_secret_reports_a_discord_timeout(http, monkeypatch):
     monkeypatch.setattr(setup_check, "secret_works", stuck)
     status, text = await check_secret(checking_hub(), http, "!")
     assert status == FAIL and "Couldn't reach Discord" in text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mapped", "typed", "found"),
+    [
+        ("games.example.com", None, ORIGIN),
+        # The bot can't reach these itself, but Discord just did
+        ("games.example.com:443", " https://Games.Example.com/ ", ORIGIN),
+        ("games.example.com", "play.example.com", "https://play.example.com"),
+        (None, "play.example.com", "https://play.example.com"),
+        ("games.example.com", "games.exmaple.com", None),
+        ("games.example.com", "http://play.example.com", None),
+        # A proxy that passes on the bot's local address instead of the public one
+        ("127.0.0.1:8742", None, None),
+        (None, None, None),
+    ],
+)
+async def test_browser_play_only_uses_an_address_this_hub_answers_at(monkeypatch, mapped, typed, found):
+    async def fake_ping(http, base_url, application_id):
+        if "discordsays" in base_url and mapped:
+            return mapped
+        if base_url == "https://play.example.com":
+            return "play.example.com"
+        raise PingFailed(DNS)
+
+    monkeypatch.setattr(setup_check, "ping_hub", fake_ping)
+    assert await public_origin(checking_hub(), typed) == found
+
+
+@pytest.mark.asyncio
+async def test_check_browser_looks_for_the_login_address_in_the_portal():
+    hub = checking_hub()
+    # Discord compares the whole address, letter for letter
+    hub.bot.redirect_uris = [ORIGIN, f"{ORIGIN}/hub/login/callback/"]
+    status, text = await check_browser(hub, ORIGIN)
+    assert status == FAIL and f"`{ORIGIN}/hub/login/callback`" in text
+    hub.bot.redirect_uris.append(f"{ORIGIN}/hub/login/callback")
+    assert (await check_browser(hub, ORIGIN))[0] == PASS
+
+    async def down():
+        raise discord.HTTPException(SimpleNamespace(status=503, reason="Unavailable"), "down")
+
+    hub.bot.application_info = down
+    status, text = await check_browser(hub, ORIGIN)
+    assert status == WARN and "Couldn't ask Discord" in text
 
 
 def checking_hub(running=True):

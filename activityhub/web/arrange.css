@@ -1,0 +1,921 @@
+/* Folders, and the mode in which players arrange their games (arrange.js), in both themes. */
+
+/* ---------- A folder's card and pod ---------- */
+
+/* Up to four of its games, small, side by side on a tray */
+.tray {
+  box-sizing: border-box;
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 5px;
+  padding: 8px;
+  background: rgb(255 255 255 / 0.07);
+}
+
+.tray .cell {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.games .tray .cell :is(.thumb, .icon) {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.tray .cell .thumb {
+  object-fit: cover;
+}
+
+.list .tray.thumb {
+  gap: 2px;
+  padding: 4px;
+}
+
+.list .tray .cell {
+  border-radius: 3px;
+}
+
+.tray.icon {
+  gap: 2px;
+  padding: 3px;
+}
+
+.tray.icon .cell {
+  border-radius: 3px;
+}
+
+.tray.icon .cell .icon {
+  font-size: 0.5rem;
+}
+
+/* On a pod the small icons gather in the middle of its round glass, two across */
+.orb-menu .pod .tray.icon:not(.lit-icon),
+.orb-menu .orb-list.picker .pod .tray.lit-icon {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 6%;
+  padding: 0;
+  background: rgb(var(--orb-dark) / 0.8);
+}
+
+.orb-menu .pod .tray.icon .cell {
+  flex: none;
+  width: 32%;
+  aspect-ratio: 1;
+  border-radius: 28%;
+}
+
+.orb-menu .pod .tray.icon .cell .icon {
+  filter: none;
+  font-size: calc(var(--pod) * 0.14);
+}
+
+.back-icon {
+  display: grid;
+  place-items: center;
+  width: 56%;
+  height: 56%;
+  color: rgb(var(--orb-light) / 0.9);
+}
+
+.back-icon .hub-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.picker .pod > .back-icon {
+  grid-area: 1 / 1;
+}
+
+.picker .back-icon.lit-icon {
+  color: rgb(var(--orb-white));
+}
+
+.screen-picture .tray {
+  gap: 10px;
+  padding: 14px;
+  background: none;
+}
+
+.screen-picture .tray .icon {
+  background: rgb(var(--orb-deep));
+  color: rgb(var(--orb-light));
+  font-family: var(--display);
+}
+
+/* ---------- An open folder in the Standard theme ---------- */
+
+/* Its games in a box over the menu, which dims */
+.folder-view {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: calc(16px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom))
+    calc(16px + var(--safe-left));
+}
+
+.folder-view.closing {
+  pointer-events: none;
+}
+
+.folder-shade {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.6);
+  touch-action: none;
+}
+
+/* Two to four cards wide, by how many games it holds (menu.js) */
+.folder-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, calc(var(--across, 4) * 190px + 32px));
+  max-height: 100%;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--panel);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+}
+
+.folder-box:focus {
+  outline: none;
+}
+
+:is(.list, .compact) .folder-box {
+  width: min(100%, 520px);
+}
+
+.folder-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 4px 18px;
+}
+
+.folder-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+/* The rows keep their whole height, or a low window would squash the cards instead of scrolling */
+.folder-games {
+  position: relative;
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 16px 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* A scrolling box starts touch-action over (WebKit), so it says manipulation again: no wait for a second tap */
+  touch-action: manipulation;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.grid .folder-games {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+}
+
+.compact .folder-games {
+  gap: 4px;
+}
+
+@media (max-width: 700px) {
+  .grid .folder-games {
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  }
+}
+
+/* ---------- Arranging: the header and the bar at the bottom ---------- */
+
+.arrange-head,
+.tools {
+  display: none;
+}
+
+.arrange .hub-icon,
+.arrange-games .hub-icon {
+  width: 22px;
+  height: 22px;
+}
+
+/* At the header's far end, beside the gear where there is one */
+.icon-button.arrange {
+  margin-left: auto;
+}
+
+.arrange + .gear {
+  margin-left: -8px;
+}
+
+.arrange-games {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Who is here stays in the header. A narrow one has room for them or for the mode's name */
+body.arranging .bar > :not(.who, .arrange-head),
+body.arranging .who .invite-pill {
+  display: none;
+}
+
+/* A normal web browser's question about the server waits until the games have been arranged, which takes the room it
+   is in. On its own, since a browser that doesn't know :has() drops the whole rule */
+body.arranging .notice:has(.server-choice) {
+  display: none;
+}
+
+body.arranging .arrange-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Where there is no room for all of it, it is gone rather than cut: it wraps onto a second line, which doesn't show */
+.arrange-title {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 1.5em;
+  margin: 0 8px 0 0;
+  overflow: hidden;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.arrange-title::before {
+  height: 100%;
+  content: "";
+}
+
+.arrange-head :is(.primary, .secondary) {
+  flex: none;
+}
+
+@media (max-width: 760px) {
+  body.arranging .who > :not(.people-row),
+  body.arranging .who:not(:has(.people-stack)),
+  body.arranging .who:has(.people-stack) ~ .arrange-head .arrange-title {
+    display: none;
+  }
+
+  body.arranging .who .people-row {
+    margin-left: 0;
+  }
+
+  body.arranging .who:not(:has(.people-stack)) ~ .arrange-head {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .arrange-title {
+    flex: 1;
+  }
+}
+
+:is(.arrange-head, .tools) [aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* The way out stays on the screen however far the menu scrolls, over the box of an open folder too */
+body.arranging:not([data-theme="orb"]) .bar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--surface);
+}
+
+body.arranging:not([data-theme="orb"])[data-background="darker"] .bar {
+  background: #111214;
+}
+
+body.arranging:not([data-theme="orb"])[data-background="gradient"] .bar {
+  background: color-mix(in srgb, var(--accent) 24%, #111214);
+}
+
+body.arranging .tools {
+  position: fixed;
+  right: calc(12px + var(--safe-right));
+  bottom: calc(12px + var(--safe-bottom));
+  left: calc(12px + var(--safe-left));
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  max-width: 760px;
+  min-height: 60px;
+  margin: 0 auto;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 10px 32px rgb(0 0 0 / 0.45);
+}
+
+.tools-name {
+  overflow: hidden;
+  max-width: 14em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tools-name:empty {
+  display: none;
+}
+
+/* Not on the whole bar: on an iPhone nobody could type in its field then */
+.tools-name,
+.tools-say {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tools-say {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.tools-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tools-row .icon-button {
+  background: rgb(255 255 255 / 0.07);
+}
+
+/* A grid is read across, so its arrows point left and right */
+.games.grid ~ .tools :is(#move-earlier, #move-later) .hub-icon {
+  transform: rotate(-90deg);
+}
+
+#hide-game .hub-icon:last-child,
+#hide-game[aria-pressed="true"] .hub-icon:first-child {
+  display: none;
+}
+
+#hide-game[aria-pressed="true"] .hub-icon:last-child {
+  display: block;
+}
+
+.tools-row select {
+  width: 9.5em;
+  min-width: 0;
+}
+
+.folder-name {
+  width: 11em;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+/* The last row scrolls clear of the bar, and the box of an open folder ends before it */
+body.arranging:not([data-theme="orb"]) .games {
+  padding-bottom: calc(110px + var(--safe-bottom));
+}
+
+body.arranging .folder-view {
+  padding-top: calc(76px + var(--safe-top));
+  padding-bottom: calc(108px + var(--safe-bottom));
+}
+
+/* On a narrow screen the bar reaches the corner the frame rate counter is in */
+@media (max-width: 800px) {
+  body.arranging:not([data-theme="orb"]) .fps {
+    display: none;
+  }
+}
+
+/* The buttons wait until the player lets go of what is in hand */
+.tools.holding .tools-row {
+  visibility: hidden;
+}
+
+/* A narrow bar has its buttons on a row of their own */
+@media (max-width: 640px) {
+  .arrange-title span span {
+    display: none;
+  }
+
+  body.arranging .tools {
+    padding-left: 8px;
+  }
+
+  .tools-name {
+    max-width: 60%;
+    padding-left: 6px;
+  }
+
+  .tools-say {
+    padding-left: 6px;
+  }
+
+  .tools-name:not(:empty) + .tools-say {
+    padding-left: 0;
+  }
+
+  .tools-row {
+    width: 100%;
+  }
+
+  .tools-row :is(select, .folder-name) {
+    flex: 1;
+    width: 0;
+  }
+}
+
+/* A low window leaves the games most of its height: one line, with the name and the buttons, or what letting go does */
+@media (max-height: 420px) {
+  body.arranging:not([data-theme="orb"]) .tools {
+    bottom: calc(6px + var(--safe-bottom));
+    flex-wrap: nowrap;
+    min-height: 54px;
+    padding: 4px 6px 4px 14px;
+  }
+
+  body:not([data-theme="orb"]) .tools:not(.holding, .failed) .tools-name:not(:empty) + .tools-say {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  body:not([data-theme="orb"]) .tools-name {
+    flex: 1 1 4em;
+    max-width: none;
+    padding: 0;
+  }
+
+  body:not([data-theme="orb"]) .tools:is(.holding, .failed) .tools-name {
+    flex: none;
+  }
+
+  body:not([data-theme="orb"]) .tools-row {
+    flex: 3 1 0;
+    justify-content: flex-end;
+    width: auto;
+  }
+
+  body:not([data-theme="orb"]) .tools:is(.holding, .failed) .tools-row {
+    display: none;
+  }
+
+  body.arranging:not([data-theme="orb"]) .games {
+    padding-bottom: calc(76px + var(--safe-bottom));
+  }
+
+  body.arranging .folder-view {
+    padding-bottom: calc(68px + var(--safe-bottom));
+  }
+}
+
+@media (pointer: coarse) {
+  .folder-name {
+    min-height: 44px;
+  }
+}
+
+/* The smallest phones have just enough room for the words "No folder" */
+@media (max-width: 360px) {
+  .tools-row select {
+    padding-right: 26px;
+    padding-left: 8px;
+  }
+}
+
+/* A phone's keyboard covers the bottom of the screen, so the bar comes up under the header while the name is typed */
+@media (pointer: coarse) {
+  body.arranging:not([data-theme="orb"]) .tools:has(.folder-name:focus) {
+    top: calc(72px + var(--safe-top));
+    bottom: auto;
+  }
+}
+
+/* In Discord's small window the box of an open folder takes the header's place, or no whole card would fit in it */
+@media (max-height: 340px) {
+  body.arranging .folder-view {
+    z-index: 4;
+    padding-top: calc(8px + var(--safe-top));
+  }
+}
+
+/* ---------- Arranging: the cards ---------- */
+
+/* Resting the mouse on a card lifts nothing yet, and the glides are menu.js's own */
+body.arranging .games:not(.orb-menu) .card {
+  box-shadow: none;
+  cursor: grab;
+  transform: none;
+  transition: scale 0.15s ease;
+}
+
+body.arranging .grid .card .thumb {
+  transform: none;
+}
+
+/* A card the keyboard moves to stops clear of the header and the bar */
+body.arranging .games:not(.orb-menu) .card {
+  scroll-margin: 84px 0 130px;
+}
+
+body.arranging .games:not(.orb-menu) .card:is(.chosen, .held) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* What the keyboard holds is lifted off the others */
+body.arranging .games:not(.orb-menu) .card.held {
+  background: var(--card-hover);
+  box-shadow:
+    0 0 0 3px var(--accent),
+    0 12px 30px rgb(0 0 0 / 0.5);
+}
+
+/* The card in the hand of a finger or the mouse leaves its place open: the gap it would fall into */
+body.arranging .games:not(.orb-menu) .card.in-hand {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.03);
+  box-shadow: none;
+  filter: none;
+  outline: 2px dashed rgb(255 255 255 / 0.25);
+  outline-offset: -2px;
+}
+
+.games:not(.orb-menu) .card.in-hand > * {
+  visibility: hidden;
+}
+
+/* Its copy, which follows the pointer (carry.js) */
+.carried {
+  position: fixed;
+  z-index: 6;
+  pointer-events: none;
+  will-change: transform;
+}
+
+body.arranging .games:not(.orb-menu) .carried .card {
+  height: 100%;
+  box-shadow: 0 18px 44px rgb(0 0 0 / 0.55);
+  will-change: transform;
+}
+
+body.arranging .games:not(.orb-menu) .carried.landing .card {
+  box-shadow: 0 0 0 2px var(--accent);
+  transition: box-shadow 0.2s;
+}
+
+/* Over a game or folder that would take it in: that one lights up like a tray, and the copy gets smaller */
+body.arranging .games:not(.orb-menu) .card.taking {
+  border-color: transparent;
+  outline: 4px solid var(--accent);
+  outline-offset: 5px;
+  scale: 0.9;
+}
+
+.games:has(.card.taking) .carried {
+  opacity: 0.92;
+}
+
+.games:has(.card.taking) .carried .card {
+  scale: 0.72;
+}
+
+/* A hidden game keeps its place while the player arranges, dimmed under a crossed eye */
+.card.tucked > :not(.tucked-eye, .bubble, .pod, .clamp),
+.pill.tucked .pod > :not(.tucked-eye, .bubble) {
+  opacity: 0.35;
+}
+
+.tucked-eye {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.7);
+  color: #ffffff;
+}
+
+.tucked-eye .hub-icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* The page stays put under a finger that carries a game. Not on body too, which would then scroll the header away */
+@media (pointer: coarse) {
+  html.carrying {
+    overflow: hidden;
+  }
+}
+
+html.carrying,
+html.carrying * {
+  cursor: grabbing !important;
+}
+
+/* ---------- Arranging in the Orb ---------- */
+
+/* The arm passes behind the header's buttons, which take no height from the ring */
+body[data-theme="orb"] .bar :is(.arrange, .arrange-head) {
+  position: relative;
+  z-index: 1;
+  margin-block: -4px;
+}
+
+/* The header's button is round, like the hot phone sign beside it */
+body[data-theme="orb"] .icon-button.arrange,
+body[data-theme="orb"] .arrange-head .icon-button {
+  border-radius: 50%;
+  background: rgb(var(--orb-ink) / 0.72);
+  box-shadow: inset 0 0 0 1px rgb(var(--orb-light) / 0.4);
+  color: rgb(var(--orb-light));
+}
+
+body[data-theme="orb"] .hot-sign + .arrange {
+  margin-left: 0;
+}
+
+body[data-theme="orb"]:not(.hot) .hot-sign + .arrange {
+  margin-left: auto;
+}
+
+body[data-theme="orb"] .arrange-title {
+  color: rgb(var(--orb-light));
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 0 10px rgb(var(--orb-main) / 0.5);
+}
+
+/* The arm's panel holds the buttons instead of the picture and the Select prompt, in the same place, so the ring stays
+   as it is */
+body[data-theme="orb"].arranging {
+  --tools-h: 13.5rem;
+}
+
+body[data-theme="orb"].arranging .orb-screen {
+  height: var(--tools-h);
+}
+
+body.arranging .orb-screen > :not(.screen-arm) {
+  visibility: hidden;
+}
+
+body[data-theme="orb"].arranging .tools {
+  --shape: polygon(
+    0 16px,
+    16px 0,
+    38% 0,
+    calc(38% + 9px) 9px,
+    calc(100% - 22px) 9px,
+    100% 31px,
+    100% calc(100% - 16px),
+    calc(100% - 16px) 100%,
+    26px 100%,
+    0 calc(100% - 26px)
+  );
+  top: var(--orb-y);
+  right: var(--screen-right);
+  bottom: auto;
+  left: auto;
+  isolation: isolate;
+  align-content: space-between;
+  width: var(--screen-w);
+  height: var(--tools-h);
+  margin: 0;
+  padding: 22px 18px 18px;
+  border: 0;
+  border-radius: 0;
+  background: rgb(var(--orb-light) / 0.45);
+  box-shadow: none;
+  clip-path: var(--shape);
+  transform: translateY(-50%);
+}
+
+body[data-theme="orb"] .tools::before {
+  position: absolute;
+  inset: 1px;
+  z-index: -1;
+  background:
+    repeating-linear-gradient(180deg, rgb(var(--orb-main) / 0.06) 0 1px, transparent 1px 4px),
+    linear-gradient(160deg, rgb(var(--orb-deep)), rgb(var(--orb-ink)) 70%);
+  clip-path: var(--shape);
+  content: "";
+}
+
+body[data-theme="orb"] .tools-name:not(:empty) {
+  display: -webkit-box;
+  flex: 1 0 100%;
+  max-width: none;
+  padding: 0;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: rgb(var(--orb-light));
+  font-family: var(--display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+body[data-theme="orb"] .tools .tools-say {
+  flex: 1 1 60%;
+  padding: 0;
+  line-height: 1.35;
+}
+
+body[data-theme="orb"] .tools-row {
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+body[data-theme="orb"] .tools-row .icon-button {
+  border-radius: 50%;
+  background: rgb(var(--orb-light) / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(var(--orb-light) / 0.3);
+  color: rgb(var(--orb-light));
+}
+
+body[data-theme="orb"] .tools-row :is(select, .folder-name) {
+  flex: 1 0 100%;
+  width: 0;
+  border-color: rgb(var(--orb-light) / 0.25);
+  background-color: rgb(var(--orb-deep));
+}
+
+/* Discord's small window has no room for the arm's panel (orb.css), so the buttons stand beside the ends of the tabs */
+@media (max-height: 340px) {
+  body[data-theme="orb"].arranging .tools {
+    top: auto;
+    right: calc(8px + var(--safe-right));
+    bottom: calc(8px + var(--safe-bottom));
+    width: max(166px, 34vw);
+    height: calc(100vh - 78px - var(--safe-top) - var(--safe-bottom));
+    gap: 4px 10px;
+    padding: 12px 10px 8px;
+    transform: none;
+  }
+
+  /* The same with every size of text, or the buttons under it would have no room left */
+  body[data-theme="orb"] .tools-name:not(:empty) {
+    font-size: 14px;
+    letter-spacing: 0.02em;
+    -webkit-line-clamp: 1;
+  }
+
+  body[data-theme="orb"] .tools-row {
+    gap: 6px 4px;
+  }
+
+  body[data-theme="orb"] .tools-row .secondary {
+    flex: 1;
+    padding: 0;
+    font-size: 0.8rem;
+  }
+
+  body[data-theme="orb"] .tools .tools-say {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.25;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+}
+
+@media (max-aspect-ratio: 4/5) {
+  body[data-theme="orb"].arranging {
+    --tools-h: var(--screen-h);
+  }
+
+  body[data-theme="orb"].arranging .tools {
+    top: var(--screen-top);
+    right: calc(14px + var(--safe-right));
+    width: min(100vw - 28px - var(--safe-left) - var(--safe-right), 520px);
+    padding: 16px 14px 12px;
+    transform: none;
+  }
+
+  body[data-theme="orb"] .tools-row {
+    flex-wrap: nowrap;
+  }
+
+  body[data-theme="orb"] .tools-row :is(select, .folder-name) {
+    flex: 1;
+  }
+}
+
+/* The pod in hand follows the pointer along the ring, over the others and the arrows */
+.orb-menu .orb-list:has(.in-hand) {
+  z-index: 1;
+}
+
+.orb-menu .orb-list.placed .pill.in-hand,
+.orb-menu .orb-list.picker.placed .pill.in-hand,
+.orb-menu .orb-list.placed .pill.in-hand .plate-bg {
+  transition: none;
+}
+
+.orb-menu .pill:is(.in-hand, .held) {
+  z-index: 3;
+}
+
+body.arranging .orb-menu .pill {
+  cursor: grab;
+}
+
+.orb-menu .orb-list .pill:is(.in-hand, .held) .pod {
+  box-shadow:
+    0 0 0 2px rgb(var(--orb-ink)),
+    0 0 0 4px rgb(var(--orb-white)),
+    0 0 34px 8px rgb(var(--orb-light) / 0.75);
+  transform: scale(1.32);
+}
+
+/* Over a pod that would take it in, the one in hand gets small and that one opens up around it */
+.orb-menu:has(.taking) .orb-list .pill.in-hand .pod {
+  transform: scale(0.72);
+}
+
+.orb-menu:has(.taking) .orb-list .pill.in-hand .plate {
+  opacity: 0.25;
+}
+
+.orb-menu .orb-list .pill.taking {
+  z-index: 2;
+}
+
+.orb-menu .orb-list .pill.taking .pod {
+  box-shadow:
+    0 0 0 2px rgb(var(--orb-ink)),
+    0 0 0 5px rgb(var(--orb-light)),
+    0 0 40px 10px rgb(var(--orb-main) / 0.8);
+  transform: scale(1.42);
+}
+
+.pod .tucked-eye {
+  top: auto;
+  right: -5px;
+  bottom: -5px;
+  left: auto;
+  width: 22px;
+  height: 22px;
+  background: rgb(var(--orb-ink));
+  box-shadow: 0 0 0 1px rgb(var(--orb-light) / 0.6);
+  color: rgb(var(--orb-light));
+}
+
+.pod .tucked-eye .hub-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.orb-menu .pill.tucked .text {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.arranging .games:not(.orb-menu) .card {
+    transition: none;
+  }
+}

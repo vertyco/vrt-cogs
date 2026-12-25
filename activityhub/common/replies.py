@@ -106,7 +106,10 @@ def refuse_constant(name: str) -> t.NoReturn:
 
 
 def loads(text: str | bytes) -> t.Any:
-    """JSON from a page, read with orjson. Raises ValueError when it isn't JSON"""
+    """
+    JSON from a page, read with orjson. Raises ValueError when it isn't JSON, and RecursionError when it is nested
+    too deep to read
+    """
     try:
         return orjson.loads(text)
     except orjson.JSONDecodeError as e:
@@ -124,7 +127,7 @@ async def read_object(request: web.Request) -> dict | None:
     """The JSON body if it is an object, else None. A body over MAX_BODY raises aiohttp's own 413"""
     try:
         data = await request.json(loads=loads)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         log.debug("Ignored a request body that isn't JSON: %s", e)
         return None
     return data if isinstance(data, dict) else None

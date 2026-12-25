@@ -254,6 +254,14 @@ class Room:
             conn.queue_text(text)
 
 
+async def end_each(connections: list[Connection], code: int) -> None:
+    """Close many connections at once, so one player who doesn't answer holds up nobody"""
+    results = await asyncio.gather(*(conn.end(code) for conn in connections), return_exceptions=True)
+    for conn, result in zip(connections, results):
+        if isinstance(result, BaseException):
+            log.warning("Couldn't close a live connection on %s", conn.label, exc_info=result)
+
+
 class Rooms:
     """Open live connections, grouped by game key and room"""
 
@@ -291,11 +299,7 @@ class Rooms:
         return [conn for room in self.rooms.values() for conn in room.members]
 
     async def close_where(self, should_close: t.Callable[[Connection], bool], code: int) -> None:
-        targets = [conn for conn in self.all() if should_close(conn)]
-        results = await asyncio.gather(*(conn.end(code) for conn in targets), return_exceptions=True)
-        for conn, result in zip(targets, results):
-            if isinstance(result, BaseException):
-                log.warning("Couldn't close a live connection on %s", conn.game.key, exc_info=result)
+        await end_each([conn for conn in self.all() if should_close(conn)], code)
 
     async def close_stale(self, games: dict[str, Game]) -> None:
         """Close connections whose game was unloaded, or replaced by a reloaded copy"""

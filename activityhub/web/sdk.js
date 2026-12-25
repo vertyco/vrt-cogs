@@ -185,7 +185,9 @@ function offlineHub(host) {
 }
 
 // Close codes the hub sends before a live connection is ready
-const CLOSE_SESSION = 4001;
+// Internal: the menu link (presence.js) uses this too. The hub only closes a ready connection with it when a login
+// from a normal web browser ends
+export const CLOSE_SESSION = 4001;
 const CLOSE_NO_SOCKET = 4004;
 // Codes after which the helper opens a live connection again by itself: a restart of the bot, ActivityHub or the
 // game, or a player who fell behind (1001), a dropped network (1006), and what proxies send when the server behind
@@ -453,7 +455,7 @@ function frameDiscord(host) {
 // A bot restart or an ActivityHub reload forgets every login. The menu's Discord connection is still good, so a
 // fresh login fixes it without leaving the page. Requests refused together share one login. When the login fails,
 // the player is sent back to the menu's login screen, unless `expire` is false: the caller then has to cope with the
-// error itself
+// error itself. Nothing on the page can renew a normal web browser's login, so there is nothing to cope with there
 async function freshSession(host, used, expire = true) {
   if (host.login.session !== used) {
     return host.login.session;
@@ -461,7 +463,7 @@ async function freshSession(host, used, expire = true) {
   try {
     return (await host.relogin()).session;
   } catch (e) {
-    if (expire) {
+    if (expire || host.browser) {
       host.sessionExpired();
     } else {
       console.warn("ActivityHub: couldn't log in again", e);
@@ -507,7 +509,8 @@ function onlineHub(host, login) {
   const expiredFetch = (resp) => resp.status === 401 && resp.headers.get("X-ActivityHub") === "session-expired";
   return {
     player: login.player,
-    discord: frameDiscord(host),
+    // A normal web browser has no Discord around the page to talk to
+    discord: host.sdk ? frameDiscord(host) : null,
     offline: false,
     platform: host.platform,
     // { keepalive: true } lets a save sent on pagehide reach the bot after the game's frame is gone

@@ -11,13 +11,14 @@ import discord
 from aiohttp import web
 
 from . import discord_api
+from .browser import BrowserPlay
 from .files import build_id
 from .game_routes import GameRoutes
 from .hub_routes import HubRoutes
 from .presence import Presence
 from .replies import MAX_BODY, NOT_FOR_YOU, SERVER_ONLY, TURNED_OFF
 from .sessions import ActivityContext
-from .sockets import CLOSE_GOING_AWAY, Rooms
+from .sockets import CLOSE_GOING_AWAY, Rooms, end_each
 
 log = logging.getLogger("red.vrt.activityhub.server")
 
@@ -53,6 +54,8 @@ class HubServer:
         self.http: aiohttp.ClientSession | None = None
         self.watchdog: asyncio.Task | None = None
         self.port_watch: asyncio.Task | None = None
+        self.browser = BrowserPlay(self)
+        self.browser_watch: asyncio.Task | None = None
         self.lag_quiet_until = 0.0
         # The token endpoint is public, so a flood of fake codes could keep Discord answering 429. Logins pause
         # until this time.monotonic() after one, instead of piling up 429s against the bot's IP address
@@ -64,6 +67,8 @@ class HubServer:
 
     def make_app(self) -> web.Application:
         app = web.Application(client_max_size=MAX_BODY)
+        # First, since a hub file's address (/hub/{build}/{path}) would also match the login's
+        self.browser.register(app)
         HubRoutes(self).register(app)
         GameRoutes(self).register(app)
         # aiohttp waits up to 60 seconds for open WebSocket handlers on shutdown, so close them first
@@ -71,11 +76,7 @@ class HubServer:
         return app
 
     async def on_shutdown(self, app: web.Application) -> None:
-        links = self.presence.links()
-        results = await asyncio.gather(*(link.end(CLOSE_GOING_AWAY) for link in links), return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                log.warning("Couldn't close a menu link", exc_info=result)
+        await end_each(self.presence.links(), CLOSE_GOING_AWAY)
         await self.rooms.close_all()
 
     async def start(self, host: str, port: int) -> None:
@@ -97,6 +98,7 @@ class HubServer:
         setattr(self.bot, LIVE_SERVER, self)
         self.watchdog = asyncio.create_task(self.watch_lag())
         self.port_watch = asyncio.create_task(self.watch_port(host, port))
+        self.browser_watch = asyncio.create_task(self.browser.watch())
         log.info("ActivityHub web server listening on %s:%s", host, port)
 
     def end_listening(self) -> None:
@@ -123,6 +125,9 @@ class HubServer:
         if self.port_watch:
             self.port_watch.cancel()
             self.port_watch = None
+        if self.browser_watch:
+            self.browser_watch.cancel()
+            self.browser_watch = None
         if self.runner:
             self.end_listening()
             await self.runner.cleanup()
@@ -200,15 +205,24 @@ class HubServer:
     def hub_build(self) -> str:
         return build_id(self.web_dir)
 
-    def context_for(self, token: str | None) -> ActivityContext | None:
+    def context_for(self, token: str | None, request: web.Request) -> ActivityContext | None:
+        """The player behind a session pass, or None when it isn't good here (any more)"""
         session = self.hub.sessions.get(token)
-        return session.ctx if session else None
+        if session is None:
+            return None
+        login = session.ctx.login
+        if login is not None and request.headers.get("Origin", login.origin) != login.origin:
+            # Browsers name the page behind every live connection and every request that changes something. Inside
+            # Discord that page is Discord's own copy of the hub, but a browser player's is always the hub itself
+            log.warning("Refused browser player %s: their pass came from another website's page", login.user_id)
+            return None
+        return session.ctx
 
     def request_context(self, request: web.Request) -> ActivityContext | None:
         header = request.headers.get("Authorization", "")
         if not header.startswith("Bearer "):
             return None
-        return self.context_for(header.removeprefix("Bearer "))
+        return self.context_for(header.removeprefix("Bearer "), request)
 
     async def game_off(self, guild_id: int | None, key: str) -> bool:
         """
@@ -250,13 +264,13 @@ class HubServer:
         game = self.hub.registry.games.get(key)
         return game is not None and game.visible is not None
 
-    async def exchange_code(self, code: str) -> tuple[str, int] | None:
+    async def exchange_code(self, code: str, redirect_uri: str | None = None) -> tuple[str, int] | None:
         if time.monotonic() < self.logins_paused_until:
             return None
         tokens = await self.bot.get_shared_api_tokens("activityhub")
         client_id, secret = str(self.bot.application_id), tokens.get("client_secret", "")
         try:
-            return await discord_api.exchange_code(self.http, client_id, secret, code)
+            return await discord_api.exchange_code(self.http, client_id, secret, code, redirect_uri)
         except discord_api.RateLimited as e:
             self.logins_paused_until = time.monotonic() + e.retry_after
             log.warning("Discord is rate limiting logins, pausing them for %.1f seconds", e.retry_after)

@@ -6,6 +6,7 @@ import aiohttp
 import discord
 from redbot.core.i18n import Translator
 
+from .browser import callback_url, clean_origin
 from .discord_api import (
     DISCORD_TIMEOUT,
     DNS,
@@ -103,12 +104,45 @@ async def check_everywhere(hub: t.Any, prefix: str) -> tuple[str, str]:
     )
 
 
+async def check_browser(hub: t.Any, origin: str) -> tuple[str, str]:
+    """Whether Discord will send a browser's login back to this hub: the Developer Portal has to list the address"""
+    try:
+        info = await hub.bot.application_info()
+    except discord.HTTPException as e:
+        log.warning("Couldn't fetch application info to check browser play's redirect address", exc_info=e)
+        return WARN, _(
+            "Browser play is on at <{}>. Couldn't ask Discord if its logins work, try again in a moment."
+        ).format(origin)
+    if callback_url(origin) in info.redirect_uris:
+        return PASS, _("Browser play is on at <{}>, and Discord accepts its logins.").format(origin)
+    return FAIL, _(
+        "Browser play is on at <{}>, but its logins only work once this address is in the Developer Portal, under "
+        "OAuth2 > Redirects: `{}`"
+    ).format(origin, callback_url(origin))
+
+
 async def try_ping(http: aiohttp.ClientSession, base_url: str, application_id: int) -> str | PingFailed:
     """The host the hub saw the ping arrive on, or how the ping failed"""
     try:
         return await ping_hub(http, base_url, application_id)
     except PingFailed as e:
         return e
+
+
+async def public_origin(hub: t.Any, typed: str | None) -> str | None:
+    """
+    The hub's own https address for browser play: the typed one, or the one Discord's URL mapping reaches it through.
+    None unless this very hub answers there, since a wrong address would send players somewhere else to log in
+    """
+    app_id = hub.bot.application_id
+    async with aiohttp.ClientSession(timeout=DISCORD_TIMEOUT) as http:
+        seen = await try_ping(http, proxy_url(app_id), app_id)
+        mapped = None if isinstance(seen, PingFailed) else clean_origin(seen)
+        origin = clean_origin(typed) if typed else mapped
+        # Discord just got through on the mapped one. The bot itself often can't, from behind the same router
+        if origin is None or origin == mapped:
+            return origin
+        return None if isinstance(await try_ping(http, origin, app_id), PingFailed) else origin
 
 
 def same_host(seen: str, host: str) -> bool:
@@ -216,5 +250,8 @@ async def run_checks(hub: t.Any, public_host: str | None, prefix: str) -> list[t
     if host:
         results.append(await check_public(hub, public[0], host, seen))
     results.append(check_mapping(mapped, host, bool(public) and not isinstance(public[0], PingFailed)))
+    origin = await hub.config.browser_url()
+    if origin:
+        results.append(await check_browser(hub, origin))
     results.append(check_games(hub))
     return results

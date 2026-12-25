@@ -36,6 +36,8 @@ body {
    of a second to see if a second tap zooms. Manipulation keeps scrolling and drops that wait. Contain keeps a scroll
    that reaches the end from dragging Discord's page, and the text size stays put when a phone turns sideways */
 html {
+  /* The player's own text size (menu.js). Text here is sized in rem, so it all follows */
+  font-size: calc(100% * var(--text-scale, 1));
   touch-action: manipulation;
   overscroll-behavior: contain;
   -webkit-text-size-adjust: 100%;
@@ -83,7 +85,7 @@ body[data-background="gradient"]:not([data-theme="orb"])::before {
 
 /* While a panel covers the list, a finger scrolling the panel past its end doesn't scroll the list under it */
 @media (pointer: coarse) {
-  body:is(.panel-open, .people-open) {
+  body:is(.panel-open, .people-open, .folder-open) {
     overflow: hidden;
   }
 }
@@ -201,6 +203,30 @@ body.hot[data-theme="orb"] .hot-sign {
   background: rgba(255, 255, 255, 0.06);
   color: var(--muted);
   font-size: 0.9rem;
+}
+
+/* The server picker of a normal web browser. It goes below the question where it doesn't fit beside it, and a long
+   server name gives way to the button */
+.notice:has(.server-choice) {
+  flex-wrap: wrap;
+}
+
+.server-choice {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 12px;
+  min-width: 0;
+  max-width: 440px;
+}
+
+.server-choice select {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+
+.server-choice button {
+  flex: none;
 }
 
 .games {
@@ -546,7 +572,6 @@ body.panel-open .panel {
   .scrim,
   .card,
   .thumb,
-  .order-row,
   .switch input,
   .switch input::after {
     transition: none;
@@ -621,6 +646,65 @@ body.panel-open .panel {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.field-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* A volume slider: a thin track lit up to the knob. The box is a finger's height though the track is thin */
+.volume {
+  --track-lit: var(--accent);
+  --track-rest: rgba(255, 255, 255, 0.16);
+  --rim: transparent;
+  --knob: var(--accent);
+  --knob-rim: #ffffff;
+  --knob-glow: none;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.volume::-webkit-slider-runnable-track {
+  height: 8px;
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--track-lit) var(--level, 100%), var(--track-rest) 0);
+}
+
+.volume::-moz-range-track {
+  height: 8px;
+  border: 1px solid var(--rim);
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--track-lit) var(--level, 100%), var(--track-rest) 0);
+}
+
+/* Centered on the track's 8 px inside its border: (8 - 22) / 2 */
+.volume::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 2px solid var(--knob-rim);
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--knob-glow);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.volume::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--knob-rim);
+  border-radius: 50%;
+  background: var(--knob);
+  box-shadow: var(--knob-glow);
 }
 
 /* Drawn the same on every phone and computer: the menu's own box with a small arrow at its end, in the text's color.
@@ -699,80 +783,6 @@ input[type="color"]::-webkit-color-swatch-wrapper {
 input[type="color"]::-webkit-color-swatch {
   border: 0;
   border-radius: 50%;
-}
-
-.order {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Rows a dragged one passes step aside with a short slide (settings.js startDrag) */
-.order-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 48px;
-  padding: 4px 6px 4px 0;
-  border-radius: 8px;
-  background: var(--card);
-  transition: transform 0.15s ease;
-}
-
-/* The row in hand follows the pointer itself, lifted over the others */
-.order-row.dragging {
-  position: relative;
-  z-index: 1;
-  background: var(--card-hover);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  transition: none;
-}
-
-/* The grip is the row's whole left end. A finger on it drags the row instead of scrolling the list */
-.handle {
-  display: grid;
-  place-items: center;
-  align-self: stretch;
-  flex: none;
-  width: 40px;
-  color: var(--muted);
-  cursor: grab;
-  touch-action: none;
-}
-
-.order-row.dragging .handle {
-  cursor: grabbing;
-}
-
-.handle .hub-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.order-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.order-row .icon-button {
-  width: 40px;
-  height: 40px;
-}
-
-.order-row .icon-button .hub-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.order-row .icon-button:disabled {
-  opacity: 0.3;
-  cursor: default;
 }
 
 .switches {
@@ -864,9 +874,13 @@ input[type="color"]::-webkit-color-swatch {
   font-size: 0.85rem;
 }
 
+/* Cut short when large text leaves the row too little room for its buttons */
 .hub-version {
+  overflow: hidden;
+  min-width: 0;
   color: var(--muted);
   font-size: 0.65rem;
+  text-overflow: ellipsis;
   white-space: nowrap;
   opacity: 0.7;
 }
@@ -900,18 +914,9 @@ input[type="color"]::-webkit-color-swatch {
     min-height: 44px;
   }
 
-  .icon-button,
-  .order-row .icon-button {
+  .icon-button {
     width: 44px;
     height: 44px;
-  }
-
-  .handle {
-    width: 44px;
-  }
-
-  .order-row {
-    min-height: 52px;
   }
 
   .swatches {
@@ -1232,6 +1237,7 @@ body.playing .hover-people {
 .people-row {
   display: flex;
   flex: none;
+  gap: 8px;
   margin-left: 6px;
 }
 

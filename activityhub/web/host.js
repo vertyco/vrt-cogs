@@ -2,6 +2,7 @@
 // toolkit handshake per Activity frame, so games run in an inner frame and borrow this login, and this
 // page must never navigate or reload itself while inside Discord.
 import { DiscordSDK } from "./vendor/discord-sdk.js";
+import { calm, comfort, dress } from "./comfort.js";
 import { HEAT_EVENT, request } from "./sdk.js";
 import { PeopleUI, initial } from "./people.js";
 import { Presence } from "./presence.js";
@@ -19,7 +20,6 @@ const DISCORD_SILENT =
   "open / without the ?frame_id=... part.";
 // The message a Discord toolkit sends first, to the page around it: [HANDSHAKE, {..., frame_id}]
 const HANDSHAKE = 0;
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const SAFE_SIDES = ["top", "right", "bottom", "left"];
 // The longest text a game can add to the frame rate counter, which is one small pill
 const STAT_MAX = 40;
@@ -31,6 +31,8 @@ const DATA_MAX = 1024;
 const LONE_SURROGATE = /(?:^|[^\\])(?:\\\\)*\\u[dD][89a-fA-F]/;
 // What Discord says a device is, in the platform part of the Activity's address
 const PLATFORMS = ["desktop", "mobile"];
+// Where this device keeps the server its player picked in a normal web browser
+const SERVER_KEY = "activityhub:server";
 // A game's card note, and the message shown instead of opening it, on a device the game doesn't work on, or outside
 // the bot's servers for a game that only opens in them
 const ONLY_ON = { desktop: "Desktop only", mobile: "Mobile only", server: "Servers only" };
@@ -100,6 +102,15 @@ export function mark(step) {
 function pageConfig() {
   const tag = document.getElementById("hub-config");
   return tag ? JSON.parse(tag.textContent) : null;
+}
+
+function pickedServer() {
+  try {
+    return localStorage.getItem(SERVER_KEY);
+  } catch (e) {
+    console.debug("ActivityHub: no server remembered on this device", e);
+    return null;
+  }
 }
 
 async function authorize(sdk, scopes) {
@@ -173,14 +184,22 @@ export class Host {
     // "desktop" or "mobile" inside Discord. The preview has none, so every game opens there
     const platform = params.get("platform");
     this.platform = this.inDiscord && PLATFORMS.includes(platform) ? platform : null;
+    const config = pageConfig();
     // The game this window was opened for, as the menu's list has it, or null. Only the bot's best guess until the login
-    this.expected = this.inDiscord ? (pageConfig()?.launch ?? null) : null;
+    this.expected = this.inDiscord ? (config?.launch ?? null) : null;
+    // In a normal web browser, while the bot's owner lets players log in there: the hub's own address, why the last
+    // login failed (or null), and once logged in, the servers the player can pick from
+    this.browser = this.inDiscord ? null : (config?.browser ?? null);
+    this.problem = config?.problem ?? null;
+    this.servers = null;
     this.sdk = null;
     this.scopes = ["identify"];
     this.login = null;
     this.relogging = null;
     this.frame = null;
     this.gameKey = null;
+    // The player's settings for every game that the open one got (comfort.js)
+    this.comfort = null;
     this.showTimer = null;
     // What shows while the open game's page loads (launchSplash)
     this.splash = null;
@@ -214,6 +233,9 @@ export class Host {
   }
 
   async start() {
+    if (this.browser) {
+      return this.browserLogin();
+    }
     if (!this.inDiscord) {
       return null;
     }
@@ -232,9 +254,38 @@ export class Host {
     return this.login;
   }
 
-  async authenticate(login) {
-    if (!login) {
+  // A browser's login is a cookie no page can read. The bot trades it for a session pass like the ones inside Discord,
+  // for the server picked on this device. Null while nobody is logged in, or a server still has to be picked
+  async browserLogin() {
+    // The cookie belongs to the hub's own address, so at any other one, like the bot's local port, this is a preview.
+    // So is a hub shown inside another website's page, which could lay its own page over the hub's buttons. After a
+    // login ended the player presses the button, or one the bot keeps refusing would send the page in circles
+    const ended = new URLSearchParams(location.search).get("login") === "ended";
+    if (ended || location.origin !== this.browser || window.parent !== window) {
       return null;
+    }
+    const reply = await request("/hub/api/browser", { body: { server: pickedServer() } });
+    this.servers = reply.servers;
+    this.problem = reply.problem ?? this.problem;
+    if (!reply.session) {
+      return null;
+    }
+    // Discord isn't around to say what kind of device this is
+    this.platform = window.matchMedia("(pointer: coarse)").matches ? "mobile" : "desktop";
+    this.presence.set({ platform: this.platform });
+    this.login = { session: reply.session, player: reply.player };
+    return this.login;
+  }
+
+  // A normal web browser may load this page again, so another server starts everything over
+  playIn(serverId) {
+    localStorage.setItem(SERVER_KEY, serverId);
+    location.reload();
+  }
+
+  async authenticate(login) {
+    if (!login || !this.sdk) {
+      return login;
     }
     await this.sdk.commands.authenticate({ access_token: login.accessToken });
     // Game pages share this page's origin and read this.login, and nothing needs the Discord token again
@@ -345,6 +396,10 @@ export class Host {
   // authenticated, so a fresh code is enough: no second handshake and no second authenticate.
   // Several requests can find the session expired at once, so they share one login.
   relogin() {
+    if (this.browser) {
+      // Only Discord's own page can bring a normal web browser's login back
+      return Promise.reject(new Error("Your login ended. Log in again to keep playing."));
+    }
     if (!this.relogging) {
       this.relogging = getLogin(this)
         .then((login) => {
@@ -398,8 +453,19 @@ export class Host {
     document.body.classList.add("opening");
     this.frame = frame;
     this.gameKey = key;
+    this.comfort = comfort();
     // The game's Back button is there from the start, so a game that is slow to load can still be left
     this.people.showButtons();
+  }
+
+  // Each page of a game calls this before its own scripts run (game_routes.py)
+  dress(view) {
+    dress(view);
+  }
+
+  // Whether the game is open, with the settings the player has now
+  hasOpen(key) {
+    return this.gameKey === key && this.comfort === comfort();
   }
 
   // A page's load waits for its scripts and stylesheets, so the game appears already built instead of
@@ -419,7 +485,7 @@ export class Host {
     clearTimeout(this.showTimer);
     frame.classList.remove("loading");
     const fade = frame.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: reducedMotion.matches ? 0 : FADE_MS,
+      duration: calm.matches ? 0 : FADE_MS,
       easing: "ease-out",
     });
     fade.finished.then(() => {

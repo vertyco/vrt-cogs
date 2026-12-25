@@ -68,12 +68,12 @@ def free_port():
 @pytest.mark.asyncio
 async def test_the_watch_runs_while_the_server_does(server):
     await server.start("127.0.0.1", free_port())
-    watching = [server.watchdog, server.port_watch]
+    watching = [server.watchdog, server.port_watch, server.browser_watch]
     assert not any(watch.done() for watch in watching)
     await server.stop()
     await asyncio.sleep(0)
     assert all(watch.cancelled() for watch in watching)
-    assert server.watchdog is None and server.port_watch is None
+    assert server.watchdog is None and server.port_watch is None and server.browser_watch is None
 
 
 @pytest.mark.asyncio

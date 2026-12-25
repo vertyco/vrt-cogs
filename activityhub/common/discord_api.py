@@ -15,6 +15,8 @@ log = logging.getLogger("red.vrt.activityhub.discord")
 DISCORD_TIMEOUT = aiohttp.ClientTimeout(total=15)
 API_BASE = "https://discord.com/api/v10"
 TOKEN_URL = f"{API_BASE}/oauth2/token"
+# The page a normal browser logs in on. Inside Discord the Activity asks Discord itself
+AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
 ME_URL = f"{API_BASE}/users/@me"
 # Interaction response type 12 opens the app's Activity for whoever ran the command or pressed the button
 LAUNCH_ACTIVITY = 12
@@ -89,9 +91,16 @@ def retry_after(resp: aiohttp.ClientResponse) -> float:
         return DEFAULT_RETRY_AFTER
 
 
-async def exchange_code(http: aiohttp.ClientSession, client_id: str, secret: str, code: str) -> tuple[str, int] | None:
-    """Trade the one-time login code for an access token and the id of the Discord user it belongs to"""
+async def exchange_code(
+    http: aiohttp.ClientSession, client_id: str, secret: str, code: str, redirect_uri: str | None = None
+) -> tuple[str, int] | None:
+    """
+    Trade the one-time login code for an access token and the id of the Discord user it belongs to. A code from a
+    normal browser's login only works with the redirect address that login used, and one from an Activity has none
+    """
     payload = {"client_id": client_id, "client_secret": secret, "grant_type": "authorization_code", "code": code}
+    if redirect_uri is not None:
+        payload["redirect_uri"] = redirect_uri
     async with http.post(TOKEN_URL, data=payload) as resp:
         if resp.status == 429:
             raise RateLimited(retry_after(resp))

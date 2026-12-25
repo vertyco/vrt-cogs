@@ -5,7 +5,7 @@ from redbot.core.utils.chat_formatting import box, pagify
 
 from ..abc import MixinMeta
 from ..common.server import DEFAULT_HOST, DEFAULT_PORT
-from ..common.setup_check import ICONS, run_checks
+from ..common.setup_check import ICONS, check_browser, public_origin, run_checks
 from ..common.setup_guide import setup_pages
 from ..views.dynamic_menu import DynamicMenu
 from ..views.secret import SetSecretView
@@ -72,6 +72,13 @@ class OwnerCommands(MixinMeta):
         else:
             secret = _("Not set. Run `{}activityhub secret`.").format(prefix)
         embed.add_field(name=_("Client secret"), value=secret, inline=False)
+        origin = await self.config.browser_url()
+        browser = (
+            _("On at {}").format(origin)
+            if origin
+            else _("Off. `{}activityhub browserplay on` lets players log in from a normal web browser.").format(prefix)
+        )
+        embed.add_field(name=_("Browser play"), value=browser, inline=False)
         blocked = await self.config.disabled()
         off = sum(1 for key in self.registry.games if key in blocked)
         embed.add_field(
@@ -119,6 +126,41 @@ class OwnerCommands(MixinMeta):
         Find it in the Discord Developer Portal, under this bot's OAuth2 page.
         """
         await SetSecretView(self, ctx).start()
+
+    @activityhub_group.command(name="browserplay")
+    @commands.is_owner()
+    async def browser_play(self, ctx: commands.Context, state: bool, public_host: str | None = None):
+        """
+        Let players log in from a normal web browser, with their Discord account
+
+        Off by default: outside Discord the hub is then only a preview, where nothing is saved or paid out. Once it's
+        on, a player in a browser plays in a server they share with this bot, by the same rules as inside Discord.
+
+        `public_host` is optional: the address your tunnel or proxy serves, like `games.example.com`. Without it the
+        bot finds it through Discord's URL mapping.
+        """
+        if not state:
+            await self.config.browser_url.set("")
+            await self.server.browser.end_all()
+            await ctx.send(_("Browser play is off, and everyone playing in a browser is logged out."))
+            return
+        async with ctx.typing():
+            origin = await public_origin(self, public_host)
+            if origin is None:
+                await ctx.send(
+                    _(
+                        "Nothing changed: couldn't find this hub at its public https address. `{0}activityhub check` "
+                        "says what's missing. If the hub has another address than the one in Discord's URL mapping, "
+                        "add it, like `{0}activityhub browserplay on games.example.com`."
+                    ).format(ctx.clean_prefix)
+                )
+                return
+            if origin != await self.config.browser_url():
+                await self.config.browser_url.set(origin)
+                # A login only works at the address it was made on
+                await self.server.browser.end_all()
+            status, text = await check_browser(self, origin)
+        await ctx.send(f"{ICONS[status]} {text}")
 
     @activityhub_group.command(name="check")
     @commands.is_owner()
