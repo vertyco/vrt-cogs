@@ -1,5 +1,13 @@
 # Metrics Changelog
 
+## v1.0.8
+
+- **Fix**: A failed Postgres migration no longer switches the cog to an empty SQLite database. Metrics now logs the error and stays disabled until the migration is fixed. It still falls back to SQLite when it cannot connect to Postgres.
+- **Fix**: New database migrations no longer try to delete the old snapshot tables a second time, which made them fail.
+- **Fix**: `[p]metricsdb nukedb` now deletes the SQLite database. Before, it looked for the wrong file name.
+- SQLite is faster, and many saves at once no longer fail with `database is locked`.
+- Requires `redbot-orm` 1.1.0 or newer. Restart the bot after updating so it loads the new version.
+
 ## v1.0.7
 
 - **Fix**: `[p]metrics bank` was permanently unreachable when the economy is in global mode — it gated on the per-guild `track_bank` flag, which cannot be enabled while global. It now gates on the global tracking flag when showing global data.

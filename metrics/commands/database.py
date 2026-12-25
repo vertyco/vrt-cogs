@@ -32,8 +32,13 @@ class DatabaseCommands(MixinMeta):
             return await ctx.send(f"You must confirm this action with `{ctx.clean_prefix}metricsdb nukedb True`")
         config = await self.bot.get_shared_api_tokens("postgres")
         if not config:
-            cogpath = cog_data_path(self) / "db.sqlite3"
+            cogpath = cog_data_path(self) / "db.sqlite"
             if cogpath.exists():
+                if self.db:
+                    # Windows can't delete an open file, and closing also removes SQLite's extra files
+                    tmp = self.db
+                    self.db = None
+                    await tmp.close_connection_pool()
                 cogpath.unlink()
                 return await ctx.send("Deleted the sqlite database file. Reload the cog.")
 
