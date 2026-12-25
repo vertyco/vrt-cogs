@@ -9,7 +9,7 @@ from piccolo.engine.postgres import PostgresEngine
 from piccolo.engine.sqlite import SQLiteEngine
 from redbot.core import commands
 from redbot.core.bot import Red
-from redbot_orm import register_cog
+from redbot_orm import MigrationError, register_cog
 
 from .abc import CompositeMetaClass
 from .commands import Commands
@@ -32,7 +32,7 @@ class Metrics(Commands, TaskLoops, commands.Cog, metaclass=CompositeMetaClass):
     """Track various metrics about your server."""
 
     __author__ = "Vertyco"
-    __version__ = "1.0.7"
+    __version__ = "1.0.8"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -67,6 +67,10 @@ class Metrics(Commands, TaskLoops, commands.Cog, metaclass=CompositeMetaClass):
             log.warning("No Postgres config found, falling back to SQLite")
         try:
             self.db = await register_cog(self, TABLES, config=config, trace=True)
+        except MigrationError as e:
+            # The existing data is still in this database, falling back would start an empty one
+            log.error("Failed to migrate the database, metrics are disabled until this is fixed", exc_info=e)
+            return
         except Exception as e:
             if config:
                 self.db = await register_cog(self, TABLES, config=None, trace=True)

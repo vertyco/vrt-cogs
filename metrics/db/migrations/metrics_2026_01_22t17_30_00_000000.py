@@ -1,6 +1,4 @@
-from db.piccolo_conf import DB
 from piccolo.apps.migrations.auto.migration_manager import MigrationManager
-from piccolo.engine.postgres import PostgresEngine
 from piccolo.table import Table
 
 
@@ -88,18 +86,12 @@ async def forwards():
             """
         )
 
-    async def drop_old_tables():
-        """Drop the old snapshot tables after data migration."""
-        # CASCADE is PostgreSQL-only syntax
-        if isinstance(DB, PostgresEngine):
-            await RawTable.raw("DROP TABLE IF EXISTS global_snapshot CASCADE")
-            await RawTable.raw("DROP TABLE IF EXISTS guild_snapshot CASCADE")
-        else:
-            await RawTable.raw("DROP TABLE IF EXISTS global_snapshot")
-            await RawTable.raw("DROP TABLE IF EXISTS guild_snapshot")
-
     manager.add_raw(migrate_global_snapshots)
     manager.add_raw(migrate_guild_snapshots)
-    manager.add_raw(drop_old_tables)
+
+    # Piccolo runs these after the functions above. It cannot see tables dropped with raw SQL,
+    # and would drop them again in the next auto migration.
+    manager.drop_table(class_name="GlobalSnapshot", tablename="global_snapshot", schema=None)
+    manager.drop_table(class_name="GuildSnapshot", tablename="guild_snapshot", schema=None)
 
     return manager
