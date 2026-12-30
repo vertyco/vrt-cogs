@@ -1,7 +1,6 @@
 import logging
 import math
 import typing as t
-from time import perf_counter
 
 import discord
 from redbot.core import bank, commands
@@ -10,7 +9,7 @@ from redbot.core.utils.chat_formatting import humanize_number
 
 from ..abc import MixinMeta
 from ..common import achievement_progress, achievements, constants, perks, spawn_pings
-from ..db.tables import Player, ensure_db_connection
+from ..db.tables import GlobalSettings, GuildSettings, Player, ensure_db_connection
 from ..views import achievement_menu
 from ..views.achievement_menu import AchievementMenu, CategoryCard
 from ..views.leaderboard_menu import LeaderboardView
@@ -506,7 +505,9 @@ class User(MixinMeta):
 
         spawn_text = (
             "• Use `/rock` to attempt to spawn a rock in a mining-enabled channel.\n"
-            "• Each guild has a shared cooldown (default 5 minutes) between spawns.\n"
+            "• There is a cooldown (default 5 minutes) between rocks, shared by the whole server "
+            "or counted per channel if the server turned that on.\n"
+            "• You also have your own cooldown of the same length across all channels and servers.\n"
             "• Rock quality is determined by the average tool tier and number of recent active miners.\n"
             "• Chat in mining channels to be counted as an active miner for quality scaling."
         )
@@ -590,15 +591,40 @@ class User(MixinMeta):
 
         await ctx.send(embed=embed)
 
+    def spawn_wait_text(
+        self, ctx: commands.Context, settings: GuildSettings, global_settings: GlobalSettings
+    ) -> str | None:
+        """Tell the player when they can use `/rock` here, or return None if they can now."""
+        seconds = global_settings.spawn_cooldown_seconds
+        if settings.channel_cooldowns and global_settings.allow_channel_cooldowns:
+            place_wait = self.get_spawn_wait("channel", ctx.channel.id, seconds)
+        else:
+            place_wait = self.get_spawn_wait("guild", ctx.guild.id, seconds)
+        player_wait = self.get_spawn_wait("user", ctx.author.id, seconds)
+
+        wait = max(place_wait, player_wait)
+        if wait <= 0:
+            return None
+        ready_timestamp = int(discord.utils.utcnow().timestamp() + math.ceil(wait))
+        # Both timers start together, so a longer player wait means their last rock was somewhere else
+        if player_wait > place_wait:
+            reason = "You recently summoned a rock in another channel or server."
+        else:
+            reason = "Rock spawn cooldown is active."
+        return f"{reason} You can summon more rocks <t:{ready_timestamp}:R>."
+
     @commands.hybrid_command(name="rock", description="Attempt to spawn a rock in this mining channel.")
     @commands.guild_only()
     @ensure_db_connection()
     async def spawn_rock(self, ctx: commands.Context):
         """Attempt to spawn a rock in this mining channel.
 
-        Has a per-guild cooldown (default 5 minutes). Rock quality scales with
-        the average tool tier and player count of recent chatters.
+        Has a cooldown (default 5 minutes) for the server or channel, and one for you.
+        Rock quality scales with the average tool tier and player count of recent chatters.
         """
+        if isinstance(ctx.channel, discord.Thread):
+            return await ctx.send("Rocks can't be mined in threads.", ephemeral=True)
+
         # Check if this is an active mining channel
         if ctx.channel.id not in self.active_channels:
             return await ctx.send(
@@ -611,17 +637,10 @@ class User(MixinMeta):
         view = None
 
         try:
-            async with self.get_guild_spawn_lock(ctx.guild.id):
-                cooldown_remaining = self.get_guild_spawn_cooldown_remaining(
-                    ctx.guild.id, global_settings.spawn_cooldown_seconds
-                )
-
-                if cooldown_remaining > 0:
-                    ready_timestamp = int(discord.utils.utcnow().timestamp() + math.ceil(cooldown_remaining))
-                    return await ctx.send(
-                        f"Rock spawn cooldown is active. You can summon more rocks <t:{ready_timestamp}:R>.",
-                        ephemeral=True,
-                    )
+            async with self.get_spawn_lock("guild", ctx.guild.id), self.get_spawn_lock("user", ctx.author.id):
+                wait_text = self.spawn_wait_text(ctx, settings, global_settings)
+                if wait_text:
+                    return await ctx.send(wait_text, ephemeral=True)
 
                 rock_type_result = self.choose_rock_type(ctx.channel.id)
                 modifiers = self.choose_modifiers(rock_type_result)
@@ -633,7 +652,7 @@ class User(MixinMeta):
                 # Sending through ctx also answers /rock when it is used as a slash command
                 await view.start(ctx)
                 # Consume cooldown only after the rock message is successfully posted.
-                self.guild_spawn_cooldowns[ctx.guild.id] = perf_counter()
+                self.record_spawn(ctx.guild.id, ctx.channel.id, ctx.author.id)
 
             if view is not None:
                 await view.wait()

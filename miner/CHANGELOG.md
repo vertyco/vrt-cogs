@@ -1,5 +1,11 @@
 # Miner Changelog
 
+## 1.12.0
+
+- **New**: Servers can give each mining channel its own `/rock` cooldown with `[p]minerset channelcooldown`, so a rock in one channel no longer blocks the others. It is off by default, and the bot owner has to allow it first with `[p]minerdb allowchannelcooldown`. `[p]minerset view` shows which way the cooldown is counted.
+- **Change**: Each player now also has their own `/rock` cooldown, the same length as the normal one, that follows them across every channel and server. One person can no longer summon rocks back to back by moving between channels or servers. Mining rocks other people summon is not affected.
+- **Change**: Rocks no longer work in threads. Threads can't be turned into mining channels, and `/rock` is refused in a thread that was already turned on.
+
 ## 1.11.6
 
 - **Change**: The Closer now needs the Finisher role 15 times instead of 50. Finisher can only go to a miner who is not already the Breaker or the Stabilizer, so strong, clean miners rarely get it, and nobody had come close to 50. Miners who already have 15 unlock it the next time they mine.

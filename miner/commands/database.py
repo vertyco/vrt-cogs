@@ -71,7 +71,11 @@ class DatabaseCommands(MixinMeta):
     @dbsetgroup.command(name="cooldown")
     @ensure_db_connection()
     async def dbsetgroup_cooldown(self, ctx: commands.Context, seconds: commands.positive_int):
-        """Set global `/rock` cooldown in seconds (enforced per guild)."""
+        """Set global `/rock` cooldown in seconds.
+
+        Each server and each player has their own timer of this length. Servers using
+        `[p]minerset channelcooldown` have a timer for each mining channel instead of one for the server.
+        """
         if seconds < 10:
             await ctx.send("Cooldown must be at least 10 seconds.")
             return
@@ -85,6 +89,25 @@ class DatabaseCommands(MixinMeta):
 
         minutes = seconds // 60
         await ctx.send(f"Global rock spawn cooldown set to `{minutes} minute(s)` ({seconds}s).")
+
+    @dbsetgroup.command(name="allowchannelcooldown")
+    @ensure_db_connection()
+    async def dbsetgroup_allow_channel_cooldown(self, ctx: commands.Context):
+        """Toggle whether servers can give each mining channel its own `/rock` cooldown.
+
+        While this is off, every server uses one shared cooldown, even if it turned on
+        `[p]minerset channelcooldown` earlier.
+        """
+        settings = await self.db_utils.get_create_global_settings()
+        settings.allow_channel_cooldowns = not settings.allow_channel_cooldowns
+        await settings.save()
+
+        if settings.allow_channel_cooldowns:
+            await ctx.send(
+                f"Server admins can now turn on per-channel cooldowns with `{ctx.clean_prefix}minerset channelcooldown`."
+            )
+        else:
+            await ctx.send("Per-channel cooldowns are now off in every server.")
 
     @dbsetgroup.command(name="achievementsync")
     @ensure_db_connection()

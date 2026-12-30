@@ -32,7 +32,8 @@ OVERSWING_SHATTER_DURA_THRESHOLD: float = 0.30
 DURABILITY_WARNING_THRESHOLDS: tuple[float, ...] = (0.30, 0.10)
 
 # Rock spawning (command-based)
-DEFAULT_SPAWN_COOLDOWN_SECONDS: int = 5 * 60  # 5 minutes, per-guild cooldown between /rock commands
+DEFAULT_SPAWN_COOLDOWN_SECONDS: int = 5 * 60  # 5 minutes between /rock commands
+SpawnScope = t.Literal["guild", "channel", "user"]  # What a /rock cooldown is counted for
 RECENT_CHATTER_CACHE_SIZE: int = 20  # Number of recent active users to track per channel
 RECENT_CHATTER_WINDOW_SECONDS: int = 5 * 60  # Time window for tracking recent chatters
 

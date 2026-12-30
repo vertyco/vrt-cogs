@@ -5,7 +5,7 @@ from redbot.core import bank, commands
 
 from ..abc import MixinMeta
 from ..common import constants
-from ..db.tables import ActiveChannel, GuildSettings, ensure_db_connection
+from ..db.tables import ActiveChannel, GlobalSettings, GuildSettings, ensure_db_connection
 from ..views.mining_view import RockView
 
 
@@ -18,7 +18,7 @@ class Admin(MixinMeta):
     @miner_set.command(name="toggle")
     @ensure_db_connection()
     async def miner_toggle(self, ctx: commands.Context, *, channel: t.Optional[discord.TextChannel | discord.Thread]):
-        """Toggle active mining channels"""
+        """Toggle active mining channels (threads can't be used)"""
         if not channel:
             channel = ctx.channel
 
@@ -30,10 +30,33 @@ class Admin(MixinMeta):
             await ActiveChannel.delete().where(ActiveChannel.id == channel.id)
             self.active_channels.discard(channel.id)
             await ctx.send(f"Mining in {channel.mention} has been disabled.")
+        elif isinstance(channel, discord.Thread):
+            await ctx.send("Rocks can't be mined in threads. Pick a regular channel instead.")
         else:
             await ActiveChannel.insert(ActiveChannel(id=channel.id, guild=ctx.guild.id))
             self.active_channels.add(channel.id)
             await ctx.send(f"Mining in {channel.mention} has been enabled.")
+
+    @miner_set.command(name="channelcooldown")
+    @ensure_db_connection()
+    async def miner_channel_cooldown(self, ctx: commands.Context):
+        """Toggle a separate `/rock` cooldown for each mining channel
+
+        When off, all mining channels in the server share one cooldown.
+        The bot owner has to allow this first with `[p]minerdb allowchannelcooldown`.
+        """
+        settings = await self.db_utils.get_create_guild_settings(ctx.guild.id)
+        global_settings = await self.db_utils.get_create_global_settings()
+        if not settings.channel_cooldowns and not global_settings.allow_channel_cooldowns:
+            return await ctx.send("The bot owner has not allowed per-channel cooldowns.")
+
+        settings.channel_cooldowns = not settings.channel_cooldowns
+        await settings.save([GuildSettings.channel_cooldowns])
+
+        if settings.channel_cooldowns:
+            await ctx.send("Each mining channel now has its own `/rock` cooldown.")
+        else:
+            await ctx.send("All mining channels now share one `/rock` cooldown.")
 
     @miner_set.command(name="view")
     @ensure_db_connection()
@@ -79,12 +102,13 @@ class Admin(MixinMeta):
         cooldown_text = (
             f"Time between `/rock` commands: `{cooldown_minutes} minute(s)` "
             f"({global_settings.spawn_cooldown_seconds}s)\n"
-            "Only bot owner can change this via `/minerdb cooldown`."
+            "Only bot owner can change this via `/minerdb cooldown`.\n"
+            f"Counted: `{self.cooldown_scope_text(guild_settings, global_settings)}`"
         )
         embed.add_field(name="Rock Spawn Cooldown", value=cooldown_text, inline=False)
 
         expectation_lines = (
-            "• Use `/rock` to spawn rocks (cooldown is enforced per guild).\n"
+            "• Use `/rock` to spawn rocks. Each player also has their own cooldown across all servers.\n"
             "• Rock quality scales with average tool tier and number of recent active miners.\n"
             "• Admins can toggle mining channels; bot owner controls cooldown globally."
         )
@@ -95,6 +119,13 @@ class Admin(MixinMeta):
         )
 
         await ctx.send(embed=embed)
+
+    @staticmethod
+    def cooldown_scope_text(settings: GuildSettings, global_settings: GlobalSettings) -> str:
+        """Whether the `/rock` cooldown runs per channel or for the whole server."""
+        if not global_settings.allow_channel_cooldowns:
+            return "Whole server (bot owner has not allowed per-channel cooldowns)"
+        return "Per channel" if settings.channel_cooldowns else "Whole server"
 
     @miner_set.command(name="spawn")
     @commands.is_owner()
@@ -109,6 +140,8 @@ class Admin(MixinMeta):
         """Spawn a new mining rock in the specified channel."""
         if not channel:
             channel = ctx.channel
+        if isinstance(channel, discord.Thread):
+            return await ctx.send("Rocks can't be mined in threads. Pick a regular channel instead.")
 
         await GuildSettings.objects().get_or_create(
             GuildSettings.id == ctx.guild.id, defaults={GuildSettings.id: ctx.guild.id}

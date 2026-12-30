@@ -25,8 +25,8 @@ class MixinMeta(ABC):
 
         self.chat_cache: tracker.ChannelChatCache
         self.active_channels: set[int]
-        self.guild_spawn_cooldowns: dict[int, float]
-        self.guild_spawn_locks: dict[int, asyncio.Lock]
+        self.spawn_times: dict[tuple[constants.SpawnScope, int], float]
+        self.spawn_locks: dict[tuple[constants.SpawnScope, int], asyncio.Lock]
 
     @abstractmethod
     async def initialize(self) -> None:
@@ -49,11 +49,15 @@ class MixinMeta(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def get_guild_spawn_cooldown_remaining(self, guild_id: int, cooldown_seconds: int) -> float:
+    def get_spawn_wait(self, scope: constants.SpawnScope, scope_id: int, cooldown_seconds: int) -> float:
         raise NotImplementedError
 
     @abstractmethod
-    def get_guild_spawn_lock(self, guild_id: int) -> asyncio.Lock:
+    def record_spawn(self, guild_id: int, channel_id: int, user_id: int) -> None:
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_spawn_lock(self, scope: constants.SpawnScope, scope_id: int) -> asyncio.Lock:
         raise NotImplementedError
 
     @abstractmethod

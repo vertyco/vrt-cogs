@@ -43,6 +43,8 @@ class GuildSettings(TableMixin, Table):
     id = BigInt(primary_key=True)  # Discord Guild ID
 
     notify_players = Array(base_column=BigInt(), default=list)  # List of user IDs to notify on rock spawn
+    # Each mining channel gets its own `/rock` cooldown; ignored unless GlobalSettings.allow_channel_cooldowns
+    channel_cooldowns = Boolean(default=False)
 
     # When bot is using per-guild bank (amount // convert_rate = economy credits)
     conversion_enabled = Boolean(default=False)  # Whether conversion is enabled
@@ -57,6 +59,7 @@ class GlobalSettings(TableMixin, Table):
 
     # Global spawn pacing settings
     spawn_cooldown_seconds = Integer(default=constants.DEFAULT_SPAWN_COOLDOWN_SECONDS)
+    allow_channel_cooldowns = Boolean(default=False)  # Whether servers may turn on channel_cooldowns
 
     # When bot is using global bank (amount // convert_rate = economy credits)
     conversion_enabled = Boolean(default=False)  # Whether conversion is enabled

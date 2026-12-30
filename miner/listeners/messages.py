@@ -15,12 +15,15 @@ class MessageListener(MixinMeta):
             return
         if not message.guild:
             return
-        if isinstance(message.channel, (discord.DMChannel, discord.ForumChannel, discord.CategoryChannel)):
+        # Rocks can't be mined in threads
+        if isinstance(
+            message.channel, (discord.DMChannel, discord.ForumChannel, discord.CategoryChannel, discord.Thread)
+        ):
             return
         if not self.db_active():
             return
 
-        channel: discord.TextChannel | discord.Thread = message.channel
+        channel = message.channel
 
         if channel.id not in self.active_channels:
             return

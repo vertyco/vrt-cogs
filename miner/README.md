@@ -153,9 +153,19 @@ Admin commands<br/>
 
 ### [p]minerset toggle
 
-Toggle active mining channels<br/>
+Toggle active mining channels (threads can't be used)<br/>
 
  - Usage: `[p]minerset toggle <channel>`
+ - Checks: `ensure_db_connection`
+
+### [p]minerset channelcooldown
+
+Toggle a separate `/rock` cooldown for each mining channel<br/>
+
+When off, all mining channels in the server share one cooldown.<br/>
+The bot owner has to allow this first with `[p]minerdb allowchannelcooldown`.<br/>
+
+ - Usage: `[p]minerset channelcooldown`
  - Checks: `ensure_db_connection`
 
 ### [p]minerset spawn
@@ -168,9 +178,23 @@ Spawn a new mining rock in the specified channel.<br/>
 
 ### [p]minerdb cooldown
 
-Set global `/rock` cooldown in seconds (enforced per guild).<br/>
+Set global `/rock` cooldown in seconds.<br/>
+
+Each server and each player has their own timer of this length. Servers using<br/>
+`[p]minerset channelcooldown` have a timer for each mining channel instead of one for the server.<br/>
 
  - Usage: `[p]minerdb cooldown <seconds>`
+ - Restricted to: `BOT_OWNER`
+ - Checks: `ensure_db_connection`
+
+### [p]minerdb allowchannelcooldown
+
+Toggle whether servers can give each mining channel its own `/rock` cooldown.<br/>
+
+While this is off, every server uses one shared cooldown, even if it turned on<br/>
+`[p]minerset channelcooldown` earlier.<br/>
+
+ - Usage: `[p]minerdb allowchannelcooldown`
  - Restricted to: `BOT_OWNER`
  - Checks: `ensure_db_connection`
 

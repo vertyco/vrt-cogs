@@ -36,7 +36,7 @@ class Miner(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMet
     """Pickaxe in hand, fortune awaits"""
 
     __author__ = "Vertyco"
-    __version__ = "1.11.6"
+    __version__ = "1.12.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -47,8 +47,9 @@ class Miner(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMet
         self.chat_cache = tracker.ChannelChatCache()
         # Mirror of the ActiveChannel table, so per-message checks skip a database query
         self.active_channels: set[int] = set()
-        self.guild_spawn_cooldowns: dict[int, float] = {}  # {guild_id: last_spawn_timestamp}
-        self.guild_spawn_locks: dict[int, asyncio.Lock] = {}
+        # When the last `/rock` happened in each server, in each channel, and by each player
+        self.spawn_times: dict[tuple[constants.SpawnScope, int], float] = {}
+        self.spawn_locks: dict[tuple[constants.SpawnScope, int], asyncio.Lock] = {}
         self._durability_warning_state: dict[int, float] = {}
 
     def format_help_for_context(self, ctx: commands.Context):
@@ -166,21 +167,26 @@ class Miner(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMet
         )
         return avg_tool_tier, player_count, combined_multiplier
 
-    def get_guild_spawn_cooldown_remaining(self, guild_id: int, cooldown_seconds: int) -> float:
-        """Return remaining guild cooldown in seconds (0 if ready)."""
+    def get_spawn_wait(self, scope: constants.SpawnScope, scope_id: int, cooldown_seconds: int) -> float:
+        """Return the seconds left on a server, channel or player's `/rock` cooldown (0 if ready)."""
+
+        last_spawn = self.spawn_times.get((scope, scope_id))
+        if last_spawn is None:
+            return 0.0
+        return max(0.0, cooldown_seconds - (perf_counter() - last_spawn))
+
+    def record_spawn(self, guild_id: int, channel_id: int, user_id: int) -> None:
+        """Start the `/rock` cooldowns. All three always start, so switching modes never frees up a rock."""
 
         now = perf_counter()
-        last_spawn = self.guild_spawn_cooldowns.get(guild_id, 0.0)
-        return max(0.0, cooldown_seconds - (now - last_spawn))
+        self.spawn_times["guild", guild_id] = now
+        self.spawn_times["channel", channel_id] = now
+        self.spawn_times["user", user_id] = now
 
-    def get_guild_spawn_lock(self, guild_id: int) -> asyncio.Lock:
-        """Return the guild-scoped lock used to serialize manual spawn attempts."""
+    def get_spawn_lock(self, scope: constants.SpawnScope, scope_id: int) -> asyncio.Lock:
+        """Return the lock that lets a server or player make only one `/rock` attempt at a time."""
 
-        lock = self.guild_spawn_locks.get(guild_id)
-        if lock is None:
-            lock = asyncio.Lock()
-            self.guild_spawn_locks[guild_id] = lock
-        return lock
+        return self.spawn_locks.setdefault((scope, scope_id), asyncio.Lock())
 
     def choose_rock_type(self, channel_id: int) -> constants.RockTierName:
         """Choose rock type with randomness, biased by recent tool tiers and active player count."""
