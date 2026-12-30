@@ -15,6 +15,7 @@
     <link rel="modulepreload" href="settings.js" />
     <link rel="modulepreload" href="arrange.js" />
     <link rel="modulepreload" href="carry.js" />
+    <link rel="modulepreload" href="foldersheet.js" />
     <link rel="modulepreload" href="home.js" />
     <link rel="modulepreload" href="host.js" />
     <link rel="modulepreload" href="comfort.js" />
@@ -23,6 +24,7 @@
     <link rel="modulepreload" href="sdk.js" />
     <link rel="modulepreload" href="sounds.js" />
     <link rel="modulepreload" href="orb.js" />
+    <link rel="modulepreload" href="scene.js" />
     <link rel="modulepreload" href="glide.js" />
     <link rel="modulepreload" href="fps.js" />
     <link rel="modulepreload" href="stats.js" />
@@ -31,17 +33,11 @@
   <!-- Loading until the first menu shows (menu.js doneLoading) -->
   <body class="loading">
     <div class="orb-scene" aria-hidden="true">
+      <!-- What a device without a graphics chip to spare shows (orb.css) instead of the scene in orb-glass -->
       <canvas id="orb-web" class="web"></canvas>
-      <div class="fog"></div>
-      <div class="vignette"></div>
       <div class="orb-ring"></div>
-      <div class="orb-wrap">
-        <div class="orb-orbit back"></div>
-        <div id="orb-fins" class="orb-fins"></div>
-        <div id="orb" class="orb"><span class="orb-core"></span></div>
-        <div id="orb-goo" class="orb-goo"></div>
-        <div class="orb-orbit front"></div>
-      </div>
+      <div class="orb"></div>
+      <canvas id="orb-glass" class="glass"></canvas>
     </div>
     <div id="menu" class="menu">
       <header class="bar">
@@ -59,16 +55,22 @@
           title="Arrange your games"
           aria-label="Arrange your games"
           hidden
-        ></button>
+        ><span>Arrange</span></button>
         <button id="gear" class="icon-button gear" type="button" aria-label="Settings" hidden></button>
         <!-- In the place of everything above while the player arranges their games (arrange.js) -->
         <div class="arrange-head" role="group" aria-label="Arrange your games">
           <h1 class="arrange-title"><span>Arrange<span> your games</span></span></h1>
+          <button id="new-folder" class="secondary labelled" type="button" aria-label="New folder"><span>New folder</span></button>
           <button id="arrange-undo" class="icon-button" type="button" title="Undo" aria-label="Undo"></button>
           <button id="arrange-reset" class="secondary" type="button" title="A to Z, no folders, nothing hidden">Reset</button>
           <button id="arrange-done" class="primary" type="button">Done</button>
         </div>
       </header>
+      <!-- Says once on each device that the menu can be arranged (menu.js) -->
+      <button id="arrange-tip" class="arrange-tip" type="button" hidden>
+        <b>Make this menu yours</b>
+        <span>Move games, put them in folders and hide the ones you don't play.</span>
+      </button>
       <div id="notice" class="notice" hidden></div>
       <!-- Placeholders the first menu replaces. Only the Standard theme shows them (menu.css) -->
       <main id="games" class="games grid">
@@ -82,14 +84,17 @@
       <!-- What can be done with the chosen game or folder, for everyone who doesn't drag (arrange.js) -->
       <div id="tools" class="tools" role="group" aria-label="Chosen game">
         <span id="tools-name" class="tools-name"></span>
+        <label id="name-box" class="name-box" hidden>
+          <input id="folder-name" class="folder-name" type="text" aria-label="Folder name" autocomplete="off" />
+        </label>
         <p id="tools-say" class="tools-say" role="status"></p>
         <button id="save-again" class="secondary" type="button" hidden>Try again</button>
         <div id="tools-row" class="tools-row" hidden>
-          <input id="folder-name" class="folder-name" type="text" aria-label="Folder name" autocomplete="off" />
           <select id="folder-pick"></select>
           <button id="move-earlier" class="icon-button" type="button"></button>
           <button id="move-later" class="icon-button" type="button"></button>
-          <button id="hide-game" class="icon-button" type="button"></button>
+          <button id="hide-game" class="secondary labelled" type="button"><span></span></button>
+          <button id="edit-games" class="secondary labelled" type="button"><span>Edit<span> folder</span></span></button>
           <button id="open-folder" class="secondary" type="button">Open</button>
         </div>
       </div>
@@ -108,6 +113,31 @@
         </div>
       </aside>
     </div>
+    <!-- Outside the menu, which takes no presses while the sheet is open (foldersheet.js) -->
+    <div id="sheet-scrim" class="scrim"></div>
+    <section
+      id="folder-sheet"
+      class="folder-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sheet-title"
+      tabindex="-1"
+    >
+      <header class="sheet-head">
+        <h2 id="sheet-title" class="sheet-title" tabindex="-1"></h2>
+        <button id="sheet-close" class="icon-button" type="button" aria-label="Close"></button>
+      </header>
+      <label class="field sheet-field">
+        <span class="field-label">Name</span>
+        <input id="sheet-name" type="text" autocomplete="off" />
+      </label>
+      <p class="sheet-line"><span class="field-label">Games</span><span id="sheet-count" role="status"></span></p>
+      <div id="sheet-games" class="sheet-games"></div>
+      <footer class="sheet-foot">
+        <button id="sheet-remove" class="secondary" type="button">Remove folder</button>
+        <button id="sheet-done" class="primary" type="button">Done</button>
+      </footer>
+    </section>
     <!-- Outside the menu, whose Orb theme turns off touch scrolling: a long list scrolls under a finger -->
     <div id="hover-people" class="hover-people" role="group" tabindex="-1" hidden></div>
     <!-- A cut currency line in full; the badge's own accessible name already reads it out -->

@@ -11,13 +11,14 @@ import {
   applyGlow,
   blendPanels,
   buildArm,
-  buildOrbParts,
   drawWeb,
+  flyMenus,
   gearIcon,
   introPills,
   turnArm,
   turnPanels,
 } from "./orb.js";
+import { OrbScene } from "./scene.js";
 import { PressHold, avatar, elsewhereLine, icon, initial, personRow, statusText } from "./people.js";
 import { SettingsPanel } from "./settings.js";
 
@@ -52,7 +53,7 @@ const COMPACT_WIDTH = 480;
 const LINE_ROOM = 24;
 // What a finger shows pressed (bindPress), how long the Standard list waits before it does, and how long a quick
 // tap's press stays
-const PRESSABLE = "#games .card, #games .pill, #games .screen-select, .bar button, .tools button";
+const PRESSABLE = "#games .card, #games .pill, .bar button, .tools button";
 const PRESS_WAIT_MS = 80;
 const PRESS_FLASH_MS = 100;
 // Discord's thermal states from serious up: the phone is hot, and the Orb's background holds still to let it cool
@@ -64,12 +65,20 @@ const PEOPLE_LISTS = "#hover-people, #people-row, .screen-people";
 // instead of opening in the plain look and changing a moment later
 const LOOK_KEY = "activityhub:look";
 const LOOK_COLOR = /^#[0-9a-f]{6}$/i;
+// Where this device keeps that it has shown the tip about arranging, how many games it takes for that to be worth
+// saying, when it comes after the menu does and how long it stays
+const TIP_KEY = "activityhub:arrange-tip";
+const TIP_GAMES = 4;
+const TIP_AFTER_MS = 1400;
+const TIP_MS = 12000;
 // How much bigger the player's text size makes the menu's text (menu.css)
 const TEXT_SIZES = { normal: 1, large: 1.15, larger: 1.3 };
 // A phone held upright, as orb.css lays it out
 const UPRIGHT = window.matchMedia("(max-aspect-ratio: 4/5)");
 // A phone or tablet, where a finger is the main way in, and the Orb's ring is a picker
 const TOUCH = window.matchMedia("(pointer: coarse)");
+// A device set to less motion, on top of the player's own choice (comfort.js)
+const LESS_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 const page = {
   host: null,
@@ -105,8 +114,10 @@ const page = {
   ring: null,
   // The first look at the menu, and each return from a game, plays the menu's opening
   intro: true,
-  // How far the fins around the orb have turned, in degrees
-  finTurn: 0,
+  // The scene behind the Orb (scene.js), null on a device that can't draw it, and undefined until the Orb first shows.
+  // And whether the menu shows, not a game
+  scene: undefined,
+  inMenu: true,
   // The Orb theme's tones from orb.js, and the size and color the web behind the orb was last drawn at
   tones: null,
   webDrawn: "",
@@ -193,6 +204,7 @@ async function start() {
     turn: turnMenu,
     focusOpener,
     sessionExpired,
+    tell: tellUnsaved,
     arrange: (event) => page.arranger.opened(event),
   });
   page.arranger = new Arranger({
@@ -208,6 +220,7 @@ async function start() {
     inOrb: orbTheme,
     folder: () => page.folder,
     openFolder,
+    picture: gameIcon,
     selected: () => (page.selected === BACK ? page.folder : page.selected),
     select: (key) => pillFor(key) && selectPill(pillFor(key), true),
     ring: {
@@ -222,10 +235,9 @@ async function start() {
     refresh: refreshMenu,
     ready: () => canArrange() && !covered(),
     covered,
-    tell: arrangeNotice,
+    tell: tellUnsaved,
     sessionExpired,
   });
-  buildOrbParts();
   bindOrb();
   openExpected();
   // A remembered Orb look has its scene behind the placeholders from the start
@@ -274,16 +286,14 @@ function openExpected() {
   }
   // From here on an open game hides the menu by itself
   $("hub-config")?.removeAttribute("data-launch");
+  showScene();
 }
 
 // Back to the loading menu: the login failed, or gave the player no game or another one
 function closeExpected() {
   if (page.host.frame) {
     page.host.closeGame(false);
-    sounds.setInMenu(true);
-    if (orbTheme()) {
-      drawOrbWeb();
-    }
+    showMenu(true);
   }
 }
 
@@ -325,6 +335,8 @@ async function loadState() {
     hideNotice();
   } else if (page.host.browser) {
     browserNotice();
+    // The way out is in the header from now on, also when a game opens before the menu is drawn
+    page.hold.request();
   }
   const launch = page.wentBack ? null : (page.state.launch ?? wantedGame());
   page.host.setGames(page.state.games);
@@ -338,8 +350,48 @@ async function loadState() {
   // A launch this device can't open says why, and the menu's music plays as usual
   if (launch) {
     page.host.refuseOpen(launch);
+  } else {
+    setTimeout(tipArranging, TIP_AFTER_MS);
   }
-  sounds.playFile("menu");
+  sounds.play("enter");
+}
+
+// Tells a player who never arranged anything that they can, once on each device. A press on it starts arranging, and
+// a press anywhere else, or a while, puts it away
+function tipArranging() {
+  const { home, games } = page.state;
+  const arranged = !home || home.order.length || home.folders.length || home.hidden.length;
+  if (arranged || !canArrange() || games.length < TIP_GAMES || covered() || page.arranger.isOpen() || tipShown()) {
+    return;
+  }
+  const tip = $("arrange-tip");
+  tip.hidden = false;
+  const done = new AbortController();
+  const end = (event) => {
+    if (!event?.target.closest?.("#arrange-tip")) {
+      tip.hidden = true;
+      done.abort();
+    }
+  };
+  document.addEventListener("pointerdown", end, { signal: done.signal, capture: true });
+  document.addEventListener("keydown", end, { signal: done.signal, capture: true });
+  tip.addEventListener("click", (event) => {
+    end();
+    page.arranger.opened(event);
+  }, { signal: done.signal });
+  setTimeout(end, TIP_MS);
+}
+
+// Whether this device has shown the tip before. One that can't remember never shows it, or it would come every time
+function tipShown() {
+  try {
+    const shown = localStorage.getItem(TIP_KEY) !== null;
+    localStorage.setItem(TIP_KEY, "shown");
+    return shown;
+  } catch (e) {
+    console.debug("ActivityHub: this device can't remember the tip about arranging", e);
+    return true;
+  }
 }
 
 // Straight to the game a launch button asked for, which may already be loading. The menu is only drawn once the
@@ -362,7 +414,7 @@ async function sessionExpired() {
     location.replace("/?login=ended");
     return;
   }
-  sounds.setInMenu(true);
+  showMenu(true);
   page.settings.close();
   page.retried = true;
   try {
@@ -445,12 +497,12 @@ function openGame(key, follow = null) {
   page.settings.close();
   hideHover();
   page.selected = key;
-  sounds.setInMenu(false);
+  showMenu(false);
   page.host.openGame(key, follow);
 }
 
 function gameClosed() {
-  sounds.setInMenu(true);
+  showMenu(true);
   // Back was pressed during the login, so the menu shows once the login is done
   if (!page.state) {
     page.wentBack = true;
@@ -458,8 +510,7 @@ function gameClosed() {
   }
   page.intro = true;
   render();
-  sounds.play("back");
-  sounds.playFile("menu");
+  sounds.play("leave");
   focusSelected();
   refreshMenu();
 }
@@ -523,6 +574,7 @@ function applyLook(look) {
   if (look.theme === "orb") {
     page.tones = applyGlow(look.glow);
   }
+  showScene();
   listenForRing(look.theme === "orb");
   sounds.setMusic(look.music);
   sounds.setEnabled(look.theme === "orb" && look.sounds);
@@ -531,6 +583,33 @@ function applyLook(look) {
   const games = $("games");
   games.className = `games ${look.theme === "orb" ? "orb-menu" : look.layout}`;
   games.classList.toggle("no-details", !look.details);
+}
+
+// The menu's own sound and moving background stop while a game is open
+function showMenu(on) {
+  page.inMenu = on;
+  sounds.setInMenu(on);
+  showScene();
+  if (on && orbTheme()) {
+    drawOrbWeb();
+  }
+}
+
+// The scene is made when the Orb first shows, so neither the Standard theme nor a button that opens straight into a
+// game pays for it
+function showScene() {
+  const on = orbTheme() && page.inMenu && !$("hub-config")?.hasAttribute("data-launch");
+  if (on && page.scene === undefined) {
+    page.scene = OrbScene.on($("orb-glass"), () => page.inMenu && drawOrbWeb());
+  }
+  if (!page.scene) {
+    return;
+  }
+  if (on) {
+    page.scene.setTones(page.tones);
+  }
+  page.scene.setStill(calm.matches || document.body.classList.contains("hot"));
+  page.scene.setShown(on);
 }
 
 function orbTheme() {
@@ -591,8 +670,8 @@ function renderHeader() {
   }
 }
 
-// A failed save after the player has left the arranging mode, until one gets through
-function arrangeNotice(text) {
+// A failed save after the player has left the arranging mode or the settings, until one gets through
+function tellUnsaved(text) {
   const shown = page.unsavedNotice;
   page.unsavedNotice = text;
   if (text) {
@@ -780,16 +859,22 @@ function openFolder(key) {
   const left = page.folder;
   page.folder = key;
   hideHover();
-  sounds.play(key ? "select" : "back");
+  sounds.play(key ? "enter" : "leave");
   if (orbTheme()) {
     page.selected = key ? page.folders.get(key).games[0].key : (page.carried?.key ?? left);
     if (key) {
       // The way back shows above the first game
       page.orbScroll = 0;
     }
-    page.intro = true;
-    turnFins((key ? 1 : -1) * FIN_TURN);
+    page.scene?.travel(key ? 1 : -1);
+    const old = $("orb-list");
     renderGames();
+    // With a pod in hand, brought out of its folder, the menu stays put around it
+    if (!page.carried) {
+      flyMenus(old, $("orb-list"), key ? 1 : -1);
+    }
+    turnPanels(null, document.querySelector("#orb-screen .screen-face"), true);
+    turnArm(document.querySelector("#orb-screen .screen-arm"), true);
     focusSelected();
     return;
   }
@@ -926,7 +1011,9 @@ function gameIcon(game) {
 // How far apart the pods sit along the ring, for a pod of size 1
 const ROW_SPACING = 1.24;
 // The step in a tab's top edge sits this share of the middle row's tab back from its end (orb.css)
-const PLATE_STEP = 0.56;
+const PLATE_STEP = 0.72;
+// How far each row tips away from the middle one, in degrees, as if the menu curved around the player
+const TILT = 0.45;
 // How near the middle row a picker's pill gets its lit parts' layers (orb.css): a little before it starts to light
 const LIGHTING_ROWS = 1.5;
 // How far the scroll wheel turns before the selection moves one pill
@@ -940,9 +1027,6 @@ const SWIPE_START = 10;
 // soon after the finger that caught a turning picker lifts its click comes
 const FLICK_SPEED = 0.3;
 const CAUGHT_CLICK_MS = 600;
-// How far the fins around the orb turn, in degrees, for each pill the selection moves, and when a menu opens
-const FIN_NOTCH = 14;
-const FIN_TURN = 70;
 
 // Settings has no place in what the player arranges
 function withSettings(items) {
@@ -990,7 +1074,8 @@ function renderOrb(items, keep) {
   if (page.intro && pill) {
     page.intro = false;
     const shown = [...list.querySelectorAll(".pill:not(.off-ring)")];
-    introPills(shown.filter((one) => one.dataset.key !== page.carried?.key));
+    const settled = shown.filter((one) => one.dataset.key !== page.carried?.key);
+    introPills(settled, list);
     turnPanels(null, screen.querySelector(".screen-face"), true);
     turnArm(screen.querySelector(".screen-arm"), true);
   }
@@ -1053,15 +1138,16 @@ function pressPill(item) {
     openFolder(item.games ? item.key : null);
     return;
   }
-  // A game this device can't open says so instead of opening, so it makes no opening sound
-  if (!item.key || page.host.canOpen(item.key)) {
-    sounds.play("select");
-  }
-  if (item.key) {
-    openGame(item.key);
-  } else {
+  if (!item.key) {
+    sounds.play("openSettings");
     page.settings.open();
+    return;
   }
+  // A game this device can't open says so instead of opening, so it makes no opening sound
+  if (page.host.canOpen(item.key)) {
+    sounds.play("enter");
+  }
+  openGame(item.key);
 }
 
 // The tab holds the item's name. The way back out of a folder wears the folder's, so the ring says where it is
@@ -1108,21 +1194,18 @@ function orbArrow(step) {
   arrow.tabIndex = -1;
   arrow.hidden = true;
   arrow.setAttribute("aria-label", step < 0 ? "Previous" : "Next");
-  arrow.addEventListener("click", () => moveSelection(step));
+  arrow.addEventListener("click", () => {
+    moveSelection(step);
+    sounds.move(step, true);
+  });
   return arrow;
 }
 
-// The selected item's panel, hanging from its arm, with the console's Select prompt under it. Keyboard players
-// have Enter on the focused pill, so the prompt stays out of the tab order
+// The selected item's panel, hanging from its arm
 function orbScreen() {
   const screen = el("div", "orb-screen");
   screen.id = "orb-screen";
-  const select = el("button", "screen-select");
-  select.type = "button";
-  select.tabIndex = -1;
-  select.append(el("span", "select-button"), el("span", "", "Select"));
-  select.addEventListener("click", () => selectedPill()?.click());
-  screen.append(buildArm(), el("div", "screen-faces"), select);
+  screen.append(buildArm(), el("div", "screen-faces"));
   // The panel grows and shrinks as faces and their lists change, and the room for it changes with the window
   page.screenWatch?.disconnect();
   // A frame later, since a fit that changes the panel's size would otherwise be seen as a loop in the observer
@@ -1147,10 +1230,9 @@ function measureRing() {
     document.body.style.setProperty("--head", head);
   }
   const ring = document.querySelector(".orb-ring");
-  const box = ring.getBoundingClientRect();
-  const [cx, cy] = [box.left + box.width / 2, box.top + box.height / 2];
+  const [cx, cy] = middleOf(ring);
   // The pods sit on the middle of the tube, not its outer edge
-  const radius = box.width / 2 - parseFloat(getComputedStyle(ring).borderTopWidth) / 2;
+  const radius = ring.offsetWidth / 2 - parseFloat(getComputedStyle(ring).borderTopWidth) / 2;
   const pod = pills[0].querySelector(".pod").offsetWidth;
   let row = pod * ROW_SPACING;
   // The rows stay clear of the header, of the panel where it sits above the ring (a phone held upright) and of
@@ -1195,7 +1277,7 @@ function ringSpot(at) {
 function placePill(pill, at) {
   const [x, y] = ringSpot(at);
   const { pod, span, edge } = page.ring;
-  pill.style.transform = `translate(${x}px, ${y}px)`;
+  pill.style.transform = `translate(${x}px, ${y}px) rotate(${at * TILT}deg)`;
   pill.querySelector(".plate-bg").style.transform = `translateX(${Math.min(0, edge - (x - pod / 2 + span))}px)`;
 }
 
@@ -1229,6 +1311,7 @@ function placePills() {
   if (!page.carried) {
     const index = Math.max(0, pills.findIndex((pill) => pill.dataset.key === page.selected));
     page.orbScroll = clamp(page.orbScroll, index - rows + 1, index);
+    page.scene?.follow(index);
   }
   page.orbScroll = clamp(page.orbScroll, 0, pills.length - rows);
   const middle = (rows - 1) / 2;
@@ -1265,6 +1348,7 @@ function placePicker(pills) {
       pill.style.setProperty("--lit", lit);
     }
   });
+  page.scene?.follow(page.pick);
   placeArrow("up", ringSpot(-half), -1, page.pick > half + 0.5, row);
   placeArrow("down", ringSpot(half), 1, pills.length - 1 - page.pick > half + 0.5, row);
 }
@@ -1329,16 +1413,30 @@ function placeArrow(name, [x, y], side, show, row) {
   arrow.style.transform = `translate(${x}px, ${y + side * row * 0.62}px)`;
 }
 
-// The web is drawn around the orb in the glow color, again only when the screen's size or the color changes
+// Where the middle of the ring is, however far the scene is zoomed in while a game opens
+function middleOf(ring) {
+  return [ring.offsetLeft + ring.offsetWidth / 2, ring.offsetTop + ring.offsetHeight / 2];
+}
+
+// Puts the scene's orb in the middle of the ring. Without the scene, the plain web is drawn around the orb in the glow
+// color, again only when the screen's size or the color changes
 function drawOrbWeb() {
-  const ring = document.querySelector(".orb-ring").getBoundingClientRect();
-  const drawn = [window.innerWidth, window.innerHeight, ring.left, ring.top, ring.width, page.tones.main].join();
+  const tube = document.querySelector(".orb-ring");
+  const center = middleOf(tube);
+  const wide = tube.offsetWidth;
+  if (page.scene) {
+    const thick = parseFloat(getComputedStyle(tube).borderTopWidth);
+    page.scene.place(center, document.querySelector(".orb").offsetWidth / 2, (wide - thick) / 2);
+  }
+  if (page.scene && !page.scene.resting) {
+    return;
+  }
+  const drawn = [window.innerWidth, window.innerHeight, ...center, wide, page.tones.main].join();
   if (drawn === page.webDrawn) {
     return;
   }
   page.webDrawn = drawn;
-  const center = [ring.left + ring.width / 2, ring.top + ring.height / 2];
-  drawWeb($("orb-web"), center, ring.width * 0.36, page.tones.main);
+  drawWeb($("orb-web"), center, wide * 0.36, page.tones.main);
 }
 
 function moveSelection(step) {
@@ -1389,9 +1487,8 @@ function selectPill(pill, quiet) {
   }
   placePills();
   if (!quiet) {
-    sounds.play("move");
-    pulseOrb();
-    turnFins(step * FIN_NOTCH);
+    sounds.move(step);
+    page.scene?.nudge(step);
   }
   page.arranger.selected();
 }
@@ -1480,30 +1577,13 @@ function screenIcon(item) {
   return img;
 }
 
-// Each flash after the first swaps to the other copy of its keyframes (orb.css), which starts it over without making
-// the browser lay the page out mid-swipe, as taking the class off and putting it back would
-function pulseOrb() {
-  const orb = $("orb");
-  if (orb.classList.contains("pulse")) {
-    orb.classList.toggle("again");
-  } else {
-    orb.classList.add("pulse");
-  }
-}
-
-// The fins around the orb turn and stay turned, so a long scroll winds them round like a dial
-function turnFins(degrees) {
-  page.finTurn += degrees;
-  $("orb-fins").style.setProperty("--fin-turn", `${page.finTurn}deg`);
-}
-
-// Settings opening or closing turns the whole frame, and the arm swings round with it. Closing brings the panel
-// back round on the arm, from behind where Settings stood
+// Settings opening or closing flies the scene on to it and back, and the arm swings round with it. Closing brings the
+// panel back round on the arm, from behind where Settings stood
 function turnMenu(step) {
   if (!orbTheme()) {
     return;
   }
-  turnFins(step * FIN_TURN);
+  page.scene?.travel(step);
   turnArm(document.querySelector("#orb-screen .screen-arm"), true);
   if (step < 0) {
     turnPanels(null, document.querySelector("#orb-screen .screen-face"), true);
@@ -1529,7 +1609,8 @@ function focusOpener() {
 // A game, Settings, the people panel or the hub's message box is over the menu
 function covered() {
   const people = page.host.people;
-  return page.settings.isOpen() || Boolean(page.host.frame) || people.isOpen() || people.isAsking();
+  const panel = page.settings.isOpen() || page.arranger.sheet.isOpen() || people.isOpen() || people.isAsking();
+  return panel || Boolean(page.host.frame);
 }
 
 // The ring takes the arrow keys, the wheel and slides only while nothing covers it. A panel over it scrolls the usual
@@ -1576,6 +1657,7 @@ function bindOrb() {
   window.addEventListener("resize", layoutOrb);
   // A tablet whose keyboard and trackpad come and go changes between the picker and the computer's ring
   TOUCH.addEventListener("change", render);
+  LESS_MOTION.addEventListener("change", showScene);
   // Discord's buttons and the phone's notch (the safe area), and the header's font arriving, move the header and the
   // menu's edges without resizing the window. The header takes the top's room as padding, so its whole box is
   // watched; the menu takes the other sides' room as padding around what it holds. A frame later, like the other
@@ -1651,6 +1733,10 @@ function bindSwipe() {
     // A finger landing on a turning picker holds it where it is
     if (touch && page.turning) {
       stopGlide();
+    }
+    // One on a game's handle carries the game (carry.js), from a ring at rest
+    if (touch && event.target.closest(".grip")) {
+      settleRing();
     }
   });
   document.addEventListener("pointermove", (event) => {
@@ -1771,7 +1857,7 @@ function startTurning() {
   $("orb-list").classList.add("turning");
 }
 
-// The picker at a place, with the game nearest the middle row selected. Passing each game sounds like a click
+// The picker at a place, with the game nearest the middle row selected. Passing each game makes the sound of a move
 function turnTo(place) {
   page.pick = place;
   const pills = [...document.querySelectorAll("#games .pill")];
@@ -1867,9 +1953,10 @@ function bindPress() {
   window.addEventListener("blur", lift);
 }
 
-// A phone running hot holds the Orb's background still (orb.css), and a sign in the header says why when tapped
+// A phone running hot holds the Orb's background still (showScene), and a sign in the header says why when tapped
 function heatChanged(state) {
   document.body.classList.toggle("hot", state >= HOT);
+  showScene();
   // The sign takes room in the header, which the row of faces is fitted to
   page.hold.request();
 }
@@ -2439,10 +2526,10 @@ function fillScreenPeople(box) {
   return drew;
 }
 
-// The screen lists its players only while the panel, with the Select prompt hanging under it, still fits between
-// the header and the bottom edge. A window too short for that leaves the list out, and the pod's bubble opens the
-// hover list instead (screenListsPlayers). The list goes back in first, so the measure is of the panel as it
-// would be; both happen before the browser draws, so nothing flickers
+// The screen lists its players only while the panel still fits between the header and the bottom edge. A window too
+// short for that leaves the list out, and the pod's bubble opens the hover list instead (screenListsPlayers). The list
+// goes back in first, so the measure is of the panel as it would be; both happen before the browser draws, so nothing
+// flickers
 function fitScreenPeople() {
   const screen = document.getElementById("orb-screen");
   if (!screen || !orbTheme() || page.host.frame) {
@@ -2459,10 +2546,9 @@ function fitScreenPeople() {
   if (!panel.height) {
     return;
   }
-  const select = screen.querySelector(".screen-select").getBoundingClientRect();
   const bottom = window.innerHeight - parseFloat(getComputedStyle($("menu")).paddingBottom) - EDGE;
   const top = document.querySelector(".bar").getBoundingClientRect().bottom;
-  screen.classList.toggle("no-room", select.bottom > bottom || panel.top < top);
+  screen.classList.toggle("no-room", panel.bottom > bottom || panel.top < top);
 }
 
 start();

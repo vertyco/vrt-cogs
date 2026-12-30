@@ -1,5 +1,47 @@
 # ActivityHub Changelog
 
+## 0.23.0
+
+The Orb theme looks, moves and sounds much closer to the 2001 console dashboard it copies, and it is easier for players to make the menu their own.
+
+Arranging the menu:
+
+- Every game has a handle of small dots while the player arranges. A game dragged by it comes along at once, on a phone too, where a finger anywhere else on a game still scrolls. Holding a finger on a game works as before.
+- **New folder** at the top opens a list of every game with a switch each, so a folder is filled in one go. **Edit folder** in a folder's bar opens the same list, which can also rename the folder or take it away. Its games then go back to the menu.
+- The buttons say what they do in words: **Hide**, **Show**, **Add to folder**, **Take out of folder**. The bar says where the chosen game stands, such as "Place 4 of 6 in your menu".
+- A right click on a game starts arranging with that game chosen.
+- The button at the top of the menu says **Arrange** where there is room for it. A player who never arranged anything sees a short tip about it, once on each device, when the menu has four or more games.
+
+Settings:
+
+- **My look** saves each change as it is made, so nothing is lost by closing it, and there is no Save button to miss. A change made without a connection is kept and sent again. **Reset** goes back to the server's look, and the same button undoes that. **This server** and **Defaults** still wait for **Save**, since they change the menu for everyone.
+- **My look** is in three parts: Look, Sound and Comfort. It has switches and buttons in place of the lists, and shows how loud each volume is.
+- All the tabs fit on one row in the Orb theme, except on the smallest phones.
+
+The rest of the menu:
+
+- A game's currency line shows all of its words on the cards of the Standard theme's grid.
+- The list of who's here no longer says "In the menu" twice.
+
+The Orb theme:
+
+- The orb is now real 3D glass in two layers, clear in the middle with a bright rim, with a glowing yellow core and claws that grip it. Behind it are blades, a ring and a wall of cells crossed by long curved lines, which gets brighter toward the far ends of the screen. The pods run along a ribbed hose. All of it follows the **Glow color**.
+- When the menu opens, and on coming back from a game, the orb rises out of the dark, its core lights up, and the pods and tabs unfold from it. The wall behind pans with the list as the player moves through the games.
+- Every sound in the menu is now the dashboard's own. Going into a folder or a game and coming back out each have their sound, and so do opening and closing **Settings**. The menu flies from one to the other as a folder's sound plays.
+- Scrolling through the games plays a short beep, higher going up and lower going down. The buttons that go up and down have longer sounds of their own. Other buttons sound when pressed too: one sound for opening or picking something, one for closing or undoing, and one for settling something, such as **Done** and **Save**. Only one sound plays at a time.
+- The background now has three tracks. The menu starts with one of them at random each time it opens, and each fades into the next. After a game, the track picks up where it stopped.
+- The menu's sounds are quieter at the same volume setting, and those of moves, buttons and opening things most of all.
+- The tabs, titles and buttons have the dashboard's square lettering, in a small font drawn for this theme. It covers English and most other European languages in Latin letters. Names in other alphabets show in the theme's plain font. The names stay easy to read with a dark glow color such as blue or red.
+- Each game's tab is a thicker plate that hangs beside its pod on two wires and a bracket, and the selected tab lights up. A game's icon is in shades of the glow color until it's selected.
+- The selected game's panel is a heavy plate with a screen set into it. It hangs from a glass arm with two cables. The **Select** button under it is gone: a tap on a game's tab opens the game.
+- While a game loads, its icon shows in a big lit pod.
+- The arrange box, the settings, the list of who's here and the questions that pop up match, with fields shaped like the rows of the dashboard's lists.
+- **Less motion**, a phone running hot, and a game being open each hold the new scene still. A game also gets the scene's memory. The menu comes up without waiting for the scene. A device without a working graphics chip shows a plainer orb that never moves.
+
+For game developers:
+
+- An unselected game's icon now shows in shades of one color in the Orb theme, so check that its shapes read without its colors.
+
 ## 0.22.0
 
 Players can arrange their menu like the home screen of a phone, set more things for themselves, and play in a normal web browser when the bot's owner allows it.

@@ -114,6 +114,11 @@ export function makeFolder(games, home, id, key, dropped = null) {
   });
 }
 
+// Takes a folder away and leaves its games where it stood
+export function openUp(games, home, key) {
+  return arranged(games, home, (items) => items.flatMap((item) => (keyOf(item) === key ? item.games : [item])));
+}
+
 export function renameFolder(home, key, name) {
   return { ...home, folders: home.folders.map((folder) => (folderKey(folder) === key ? { ...folder, name } : folder)) };
 }

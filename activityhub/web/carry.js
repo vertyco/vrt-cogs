@@ -5,7 +5,8 @@
 import { calm } from "./comfort.js";
 import { $, clamp, el } from "./dom.js";
 
-// How long a finger rests on a game before it lifts: in the menu long enough that a slow tap still opens the game, and
+// A game's handle (arrange.js) lifts it as soon as the pointer moves. Anywhere else on it a finger may be scrolling.
+// How long one rests on a game before it lifts: in the menu long enough that a slow tap still opens the game, and
 // shorter once the player is arranging
 const HOLD_MENU_MS = 450;
 const HOLD_MS = 200;
@@ -24,7 +25,8 @@ const RESTING = 8;
 const MIDDLE = 0.27;
 const ROW_MIDDLE = 0.22;
 // How much a card shrinks in hand, and how near its middle comes to the pointer, so that what the player sees over a
-// place and what they point at are the same. A row of a list keeps its width
+// place and what they point at are the same. A row of a list keeps its width. One held by its dots keeps them under
+// the pointer instead
 const CARD = { scale: 0.74, x: 0.3, y: 0.3 };
 const ROW = { scale: 0.97, x: 1, y: 0.4 };
 // Near the top or bottom edge the page scrolls, this many pixels a millisecond at most. In a low window the edges are
@@ -69,12 +71,13 @@ class Cards {
 
   grab() {}
 
-  lift(card, from, [x, y]) {
+  lift(card, from, [x, y], byDots) {
     const way = this.games.classList.contains("grid") ? CARD : ROW;
     const [cx, cy] = [from.left + from.width / 2, from.top + from.height / 2];
+    const near = byDots ? [way.scale, way.scale] : [way.x, way.y];
     this.start = [x, y];
     this.from = from;
-    this.offset = [(cx - x) * way.x, (cy - y) * way.y];
+    this.offset = [(cx - x) * near[0], (cy - y) * near[1]];
     this.copy = card.cloneNode(true);
     delete this.copy.dataset.key;
     this.copy.classList.remove("pressed", "in-hand");
@@ -290,7 +293,8 @@ export class Carry {
     this.forget();
     const listening = new AbortController();
     const [from, at] = [point(event), point(event)];
-    const press = { id: event.pointerId, mouse, card, from, at, last: at, when: 0, wait: 0, listening, timer: null };
+    const byDots = Boolean(event.target.closest(".grip"));
+    const press = { id: event.pointerId, mouse, byDots, card, from, at, last: at, when: 0, wait: 0, listening };
     this.press = press;
     if (!mouse) {
       press.timer = setTimeout(() => this.lift(), this.arranger.isOpen() ? HOLD_MS : HOLD_MENU_MS);
@@ -334,9 +338,9 @@ export class Carry {
       return;
     }
     const far = Math.hypot(at[0] - press.from[0], at[1] - press.from[1]);
-    if (press.mouse && far >= MOUSE_DRAG) {
+    if ((press.mouse || press.byDots) && far >= MOUSE_DRAG) {
       this.lift();
-    } else if (!press.mouse && far >= DRIFT) {
+    } else if (far >= DRIFT) {
       this.forget();
     }
   }
@@ -362,6 +366,7 @@ export class Carry {
   lift() {
     const { press } = this;
     const { key } = press.card.dataset;
+    clearTimeout(press.timer);
     this.landing();
     if (!press.card.isConnected || !this.arranger.canLift(press.mouse)) {
       this.forget();
@@ -387,7 +392,7 @@ export class Carry {
     if (press.mouse) {
       this.games.setPointerCapture(press.id);
     }
-    this.lane.lift(card, from, press.at);
+    this.lane.lift(card, from, press.at, press.byDots);
     this.frame = requestAnimationFrame((time) => this.tick(time));
   }
 

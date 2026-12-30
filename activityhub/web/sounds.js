@@ -1,75 +1,71 @@
-// Menu sounds for the Orb theme. Move, select and back are soft bell tones built on the fly; the menu whoosh
-// and the background loop are files.
+// Menu sounds for the Orb theme, all from the dashboard it copies: one for each move and button, and the background
+// tracks
 
-// A level that jumps up at once and dies away smoothly, the way a struck bell does
-function strike(ctx, out, when, peak, length) {
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime(peak, when + 0.004);
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + length);
-  gain.connect(out);
-  return gain;
-}
-
-function tone(ctx, out, frequency, level, when, length) {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.frequency.value = frequency;
-  gain.gain.value = level;
-  osc.connect(gain).connect(out);
-  osc.start(when);
-  osc.stop(when + length + 0.02);
-  return osc;
-}
-
-// A pure note with two faint overtones, so it rings like a small glass bell instead of beeping
-function bell(ctx, out, frequency, when, peak, length) {
-  const body = strike(ctx, out, when, peak, length);
-  tone(ctx, body, frequency, 1, when, length);
-  tone(ctx, body, frequency * 2, 0.2, when, length);
-  tone(ctx, body, frequency * 3, 0.05, when, length);
-}
-
-// A droplet tick: one high note that slides down a little as it dies away, quick enough to scroll through
-function move(ctx, out, when) {
-  const body = strike(ctx, out, when, 0.2, 0.07);
-  const osc = tone(ctx, body, 1700, 1, when, 0.07);
-  osc.detune.setValueAtTime(500, when);
-  osc.detune.setTargetAtTime(0, when, 0.012);
-}
-
-// Two bell notes going up, over a soft low thump that gives a launch some weight
-function select(ctx, out, when) {
-  const thump = strike(ctx, out, when, 0.35, 0.18);
-  const low = tone(ctx, thump, 110, 1, when, 0.18);
-  low.detune.setValueAtTime(1200, when);
-  low.detune.setTargetAtTime(0, when, 0.03);
-  bell(ctx, out, 880, when, 0.28, 0.45);
-  bell(ctx, out, 1318.5, when + 0.075, 0.24, 0.6);
-}
-
-// Two quieter, shorter notes going down
-function back(ctx, out, when) {
-  bell(ctx, out, 1174.7, when, 0.3, 0.3);
-  bell(ctx, out, 784, when + 0.07, 0.26, 0.4);
-}
-
-export const SOUNDS = { move, select, back };
-
-const FILES = {
-  menu: new URL("sounds/menu.mp3", import.meta.url).href,
-  ambient: new URL("sounds/ambient.mp3", import.meta.url).href,
-};
 // The loudest the menu gets, at the player's volume of 100
-const VOLUME = 0.3;
-const AMBIENT_VOLUME = 0.3;
-// ambient.mp3 starts with this many seconds of its own end, and ends with as many of its own start. The loop turns
-// around inside them, where both sides sound the same, so the turn can't be heard
-const AMBIENT_WRAP = 0.25;
+const VOLUME = 0.18;
+// Each sound's file and its own level under that. The background is nearly all bass, which a phone hardly plays, so
+// these stand out far more than their levels suggest, and sit well under it. The short ones are uncompressed, since a
+// phone may add silence to the start of an mp3 and the sound would lag behind the finger
+const EFFECTS = {
+  // Into the menu, a folder or a game, and back out of a folder or a game
+  enter: { file: "menu-in.mp3", level: 0.06 },
+  leave: { file: "menu-out.mp3", level: 0.06 },
+  openSettings: { file: "settings-open.mp3", level: 0.07 },
+  closeSettings: { file: "settings-close.mp3", level: 0.055 },
+  // The selection scrolls up or down the list, or a game in hand does. One short beep in two tones: `rate` plays it
+  // higher or lower
+  scrollUp: { file: "scroll.wav", level: 0.055, rate: 1.15 },
+  scrollDown: { file: "scroll.wav", level: 0.055, rate: 0.86 },
+  // The same by one of the menu's up and down buttons
+  up: { file: "up.wav", level: 0.05 },
+  down: { file: "down.wav", level: 0.055 },
+  // Opens, picks or switches something
+  select: { file: "select.wav", level: 0.028 },
+  // Closes something, or takes it back
+  back: { file: "back.wav", level: 0.028 },
+  // Settles something: Done, Save, OK
+  confirm: { file: "confirm.wav", level: 0.06 },
+};
+// What pressing each button sounds like, by the first line it fits. Those under null make their own sound as they move
+// through the list or lead to another menu, or have nothing left to do
+const PRESSES = [
+  ["select", ".bubble"],
+  [null, '[aria-disabled="true"], .pill, .orb-arrow, #close, #scrim, #open-folder, #move-earlier, #move-later'],
+  // The box with a question has Leave and Stay. With a message it has only the second, as OK
+  [
+    "confirm",
+    `#arrange-done, #sheet-done, #save, #save-again, .hub-confirm-leave,
+    .hub-confirm-leave[hidden] + .hub-confirm-stay`,
+  ],
+  [
+    "back",
+    `#arrange-undo, #arrange-reset, #sheet-close, #sheet-remove, #sheet-scrim, #reset, .hub-panel-close,
+    .hub-people-scrim, .hub-confirm-stay`,
+  ],
+  ["select", "button"],
+];
+// The background tracks in the order they play, over and over, starting at a random one each time the page opens. The
+// levels make all three sound equally loud
+const TRACKS = [
+  { file: "ambient-engine-room.mp3", level: 0.3 },
+  { file: "ambient-communication.mp3", level: 0.55 },
+  { file: "ambient-hydro-thunder.mp3", level: 0.43 },
+];
+// Seconds one track takes to fade into the next, and the background to fade in when the menu shows
+const TRACK_FADE = 6;
+const MENU_FADE = 1.5;
+// The next track loads this many seconds before its turn: enough for a slow connection, and no sooner, since a decoded
+// track takes about 20 MB
+const TRACK_LEAD = 20;
 
 // The player's volume, 0 to 100, is squared so the slider's middle sounds about half as loud, not nearly as loud
 function masterGain(level) {
   return VOLUME * (level / 100) ** 2;
+}
+
+// A rise from silence to the level. One track falling along it while another rises keeps the two together equally loud
+function fadeCurve(level) {
+  return Float32Array.from({ length: 65 }, (_, i) => level * Math.sin((i / 64) * (Math.PI / 2)));
 }
 
 function activated() {
@@ -79,7 +75,7 @@ function activated() {
 export class MenuSounds {
   constructor() {
     this.enabled = false;
-    // Whether the background loop plays along with the other menu sounds
+    // Whether the background tracks play along with the other menu sounds
     this.music = true;
     this.inMenu = true;
     this.ctx = null;
@@ -87,16 +83,24 @@ export class MenuSounds {
     // The player's volume from My look, 0 to 100
     this.level = 100;
     this.buffers = {};
-    // The background loop while it plays or loads: its source (null until it has loaded) and when it began
+    // The background while it plays or loads: the tracks heard or lined up, two of them during a fade, and the timer
+    // that loads the next one
     this.ambient = null;
-    // Where in the file it stopped, in seconds, so it picks up from there
-    this.ambientAt = AMBIENT_WRAP;
+    // The track to start with and how many seconds into it, so it picks up where it stopped
+    this.track = Math.floor(Math.random() * TRACKS.length);
+    this.trackAt = 0;
+    // The sound asked for last, and what fades out the one that is playing, if any
+    this.asked = null;
+    this.hush = null;
     // Browsers only let a page make sound after the player clicks, taps or presses a key,
     // unless the frame around it allows autoplay. A finger's pointerdown doesn't count, its pointerup and touchend do
     for (const type of ["pointerdown", "pointerup", "touchend", "keydown"]) {
       document.addEventListener(type, () => this.unlock(), { capture: true });
     }
     document.addEventListener("visibilitychange", () => this.updateAmbient());
+    // Ahead of the button's own work, which may take the button away or play another sound in this one's place
+    document.addEventListener("click", (event) => this.pressed(event.target), { capture: true });
+    document.addEventListener("change", (event) => this.changed(event.target), { capture: true });
   }
 
   setEnabled(on) {
@@ -120,7 +124,7 @@ export class MenuSounds {
     }
   }
 
-  // The background loop plays only while the menu shows; a game brings its own sound
+  // The background plays only while the menu shows; a game brings its own sound
   setInMenu(on) {
     this.inMenu = on;
     this.updateAmbient();
@@ -135,6 +139,10 @@ export class MenuSounds {
     this.volume.gain.value = masterGain(this.level);
     this.volume.connect(this.ctx.destination);
     this.ctx.addEventListener("statechange", () => this.updateAmbient());
+    // Ready before they are first needed, or they would come late
+    for (const { file } of Object.values(EFFECTS)) {
+      this.load(file).catch((e) => console.error(e));
+    }
   }
 
   unlock() {
@@ -160,41 +168,74 @@ export class MenuSounds {
     }
   }
 
-  play(name) {
-    this.run(() => SOUNDS[name](this.ctx, this.volume, this.ctx.currentTime + 0.005));
+  // A game brings its own sounds, so the hub's buttons over one make none
+  pressed(target) {
+    const line = this.inMenu && PRESSES.find(([, buttons]) => target.closest(buttons));
+    if (line && line[0]) {
+      this.play(line[0]);
+    }
   }
 
-  playFile(name) {
+  // A choice from a list, or a switch
+  changed(target) {
+    if (this.inMenu && target.matches("select, input[type=checkbox]")) {
+      this.play("select");
+    }
+  }
+
+  // Up the list, toward its first game, or down it: by scrolling, or with a button
+  move(step, button = false) {
+    const names = button ? ["up", "down"] : ["scrollUp", "scrollDown"];
+    this.play(names[step < 0 ? 0 : 1]);
+  }
+
+  // One sound at a time: each takes the place of the one before, so quick moves don't pile up into a roar. When one
+  // press asks for two, only the last plays
+  play(name) {
+    const { file, level, rate = 1 } = EFFECTS[name];
+    const asked = Symbol(name);
+    this.asked = asked;
     this.run(() => {
-      this.load(name).then(
+      this.load(file).then(
         (buffer) => {
+          if (this.asked !== asked) {
+            return;
+          }
           const source = this.ctx.createBufferSource();
+          const gain = this.ctx.createGain();
+          gain.gain.value = level;
           source.buffer = buffer;
-          source.connect(this.volume);
+          source.playbackRate.value = rate;
+          source.connect(gain).connect(this.volume);
           source.start();
+          this.hush?.();
+          this.hush = () => {
+            gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.01);
+            source.stop(this.ctx.currentTime + 0.2);
+          };
         },
         (e) => console.error(e),
       );
     });
   }
 
-  load(name) {
-    if (!this.buffers[name]) {
-      this.buffers[name] = fetch(FILES[name])
+  load(file) {
+    if (!this.buffers[file]) {
+      this.buffers[file] = fetch(new URL(`sounds/${file}`, import.meta.url))
         .then((resp) => {
           if (!resp.ok) {
-            throw new Error(`Couldn't load the ${name} sound (${resp.status})`);
+            throw new Error(`Couldn't load the sound ${file} (${resp.status})`);
           }
           return resp.arrayBuffer();
         })
         .then((data) => this.ctx.decodeAudioData(data))
         .catch((e) => {
           // A failed load is tried again next time instead of silencing the sound for the whole visit
-          delete this.buffers[name];
+          delete this.buffers[file];
           throw e;
         });
     }
-    return this.buffers[name];
+    return this.buffers[file];
   }
 
   // All sound goes through Web Audio, never an <audio> element: on a phone an element takes over the sound and pauses
@@ -209,44 +250,83 @@ export class MenuSounds {
   }
 
   async startAmbient() {
-    const loop = { source: null, began: 0 };
-    this.ambient = loop;
+    const ambient = { playing: [], timer: 0 };
+    this.ambient = ambient;
     let buffer;
     try {
-      buffer = await this.load("ambient");
+      buffer = await this.loadTrack(this.track);
     } catch (e) {
       console.error(e);
-      if (this.ambient === loop) {
+      if (this.ambient === ambient) {
         this.ambient = null;
       }
       return;
     }
-    // A game may have opened while the loop was loading
-    if (this.ambient !== loop) {
-      return;
+    // A game may have opened while the track was loading
+    if (this.ambient === ambient) {
+      this.playTrack(buffer, this.track, this.trackAt, this.ctx.currentTime, MENU_FADE);
     }
-    const now = this.ctx.currentTime;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(AMBIENT_VOLUME, now + 1.5);
-    loop.source = this.ctx.createBufferSource();
-    loop.source.buffer = buffer;
-    loop.source.loop = true;
-    loop.source.loopStart = AMBIENT_WRAP;
-    loop.source.loopEnd = buffer.duration - AMBIENT_WRAP;
-    loop.source.connect(gain).connect(this.volume);
-    loop.source.start(now, this.ambientAt);
-    loop.began = now - this.ambientAt;
   }
 
-  // The decoded loop takes about 19 MB, so a phone gets that memory back whenever the loop stops
+  // Only the track that plays keeps its decoded sound, so a phone gets that memory back once it ends
+  loadTrack(track) {
+    const { file } = TRACKS[track];
+    const loading = this.load(file);
+    delete this.buffers[file];
+    return loading;
+  }
+
+  // Plays a track from `at` seconds into it, rising over `fade` seconds from the moment `starts`, and has the next one
+  // take over as it falls at its end
+  playTrack(buffer, track, at, starts, fade) {
+    const ambient = this.ambient;
+    const curve = fadeCurve(TRACKS[track].level);
+    const turn = starts + buffer.duration - at - TRACK_FADE;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueCurveAtTime(curve, starts, fade);
+    gain.gain.setValueCurveAtTime(curve.slice().reverse(), turn, TRACK_FADE);
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gain).connect(this.volume);
+    source.start(starts, at);
+    const playing = { source, track, at, starts, left: buffer.duration - at };
+    ambient.playing.push(playing);
+    source.onended = () => {
+      ambient.playing = ambient.playing.filter((other) => other !== playing);
+    };
+    const wait = turn - TRACK_LEAD - this.ctx.currentTime;
+    ambient.timer = setTimeout(() => this.lineUpNext(ambient, buffer, track, turn), wait * 1000);
+  }
+
+  async lineUpNext(ambient, buffer, track, turn) {
+    let next = (track + 1) % TRACKS.length;
+    let upcoming;
+    try {
+      upcoming = await this.loadTrack(next);
+    } catch (e) {
+      // Without a connection the same track plays again
+      console.error(e);
+      [next, upcoming] = [track, buffer];
+    }
+    if (this.ambient === ambient) {
+      this.playTrack(upcoming, next, 0, Math.max(turn, this.ctx.currentTime), TRACK_FADE);
+    }
+  }
+
   stopAmbient() {
-    const { source, began } = this.ambient;
+    const { playing, timer } = this.ambient;
     this.ambient = null;
-    delete this.buffers.ambient;
-    if (source) {
-      const played = this.ctx.currentTime - began - AMBIENT_WRAP;
-      this.ambientAt = AMBIENT_WRAP + (played % (source.loopEnd - source.loopStart));
+    clearTimeout(timer);
+    const now = this.ctx.currentTime;
+    const heard = playing.filter(({ starts }) => starts <= now).at(-1);
+    if (heard) {
+      const played = now - heard.starts;
+      // A track about to end anyway gives way to the next one
+      const ending = heard.left - played < 2 * TRACK_FADE;
+      this.track = ending ? (heard.track + 1) % TRACKS.length : heard.track;
+      this.trackAt = ending ? 0 : heard.at + played;
+    }
+    for (const { source } of playing) {
       source.stop();
       source.disconnect();
     }

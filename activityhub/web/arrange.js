@@ -1,9 +1,10 @@
 // The arranging mode: players put the menu in an order of their own, make folders and hide games, as on a phone's home
 // screen. A game or a folder can be dragged (carry.js), moved with the keyboard, or moved with the buttons in the bar
-// at the bottom. Every change saves at once, and Undo takes it back. home.js knows what an arrangement is, menu.js
-// draws it.
+// at the bottom, and a sheet fills a folder (foldersheet.js). Every change saves at once, and Undo takes it back.
+// home.js knows what an arrangement is, menu.js draws it.
 import { Carry } from "./carry.js";
-import { $, clamp, option } from "./dom.js";
+import { $, clamp, el, option } from "./dom.js";
+import { FolderSheet } from "./foldersheet.js";
 import {
   FOLDER_NAME_MAX,
   folderKey,
@@ -11,6 +12,7 @@ import {
   hideGame,
   makeFolder,
   newId,
+  openUp,
   place,
   renameFolder,
   shownItems,
@@ -18,15 +20,15 @@ import {
 import { icon } from "./people.js";
 import { askBot } from "./settings.js";
 
-const HINT = "Drag a game to move it. Rest it on another one to make a folder.";
-// A finger that moves at once scrolls the menu
-const TOUCH_HINT = "Hold a game, then drag it. Rest it on another one to make a folder.";
+const HINT = "a game to hide it or put it in a folder. Drag its dots to move it.";
 const KEY_HINT = "Space picks up a game, the arrow keys move it, and Space puts it down.";
 const NOTHING = { order: [], folders: [], hidden: [] };
 const MOVES = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 // The choice in the bar's list of folders that makes a new one. A folder's key has a colon
 const NEW = "new";
 const TOUCH = window.matchMedia("(pointer: coarse)");
+// Where the bar's list of folders is too narrow for "Add to folder"
+const NARROW = window.matchMedia("(max-width: 360px), (max-height: 340px)");
 
 const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
 const count = (games) => `${games.length} ${games.length === 1 ? "game" : "games"}`;
@@ -34,9 +36,9 @@ const count = (games) => `${games.length} ${games.length === 1 ? "game" : "games
 export class Arranger {
   // `menu` is what this needs from the menu around it: host and sounds, state() for what the bot last sent, show(on)
   // for the mode's own header and bar, draw() to show the arrangement as it is now, inOrb() for the theme, folder()
-  // and openFolder(key or null), selected() and select(key) for the Orb's selection, ring for carry.js, refresh() for
-  // the newest from the bot, sessionExpired(), ready() when a player is there to arrange, covered() while something is
-  // over the menu, and tell(text or null) for a notice in the menu
+  // and openFolder(key or null), selected() and select(key) for the Orb's selection, ring for carry.js, picture(game)
+  // for its icon, refresh() for the newest from the bot, sessionExpired(), ready() when a player is there to arrange,
+  // covered() while something is over the menu, and tell(text or null) for a notice above the menu
   constructor(menu) {
     this.menu = menu;
     this.on = false;
@@ -48,6 +50,11 @@ export class Arranger {
     this.taking = null;
     // What letting go would change. It shows on screen, and isn't part of the arrangement yet
     this.preview = null;
+    // What the bar says until the player goes on, and the game it says it about
+    this.told = null;
+    this.toldAt = null;
+    // Whether a folder just made by dragging still waits for its name
+    this.unnamed = false;
     // The changes the bot doesn't have yet, each a function from one arrangement to the next, and the arrangements
     // before each change for Undo
     this.unsaved = [];
@@ -55,8 +62,12 @@ export class Arranger {
     this.saving = false;
     this.problem = null;
     this.carry = new Carry(this, menu.ring);
+    this.sheet = new FolderSheet(this);
+    // What had the keyboard's focus before the sheet
+    this.opener = null;
     this.bindBar();
     $("games").addEventListener("click", (event) => this.clicked(event), { capture: true });
+    $("games").addEventListener("contextmenu", (event) => this.rightClicked(event));
     document.addEventListener("keydown", (event) => this.keyed(event), { capture: true });
   }
 
@@ -68,15 +79,18 @@ export class Arranger {
       $(id).addEventListener("click", act);
     };
     press("arrange", "arrange", (event) => this.opened(event));
+    press("new-folder", "newFolder", () => this.openSheet());
     press("arrange-undo", "undo", () => this.undo());
     press("arrange-reset", null, () => this.reset());
     press("arrange-done", null, () => this.leave());
-    press("move-earlier", "up", () => this.step(this.key(), -1));
-    press("move-later", "down", () => this.step(this.key(), 1));
+    press("move-earlier", "up", () => this.step(this.key(), -1, true));
+    press("move-later", "down", () => this.step(this.key(), 1, true));
     press("hide-game", "shown", () => this.toggleHidden(this.key()));
+    press("edit-games", "pick", () => this.openSheet(this.key()));
     press("open-folder", null, () => this.menu.openFolder(this.key()));
     press("save-again", null, () => this.save());
     $("hide-game").append(icon(document, "hidden"));
+    $("name-box").append(icon(document, "pencil"));
     this.bindFolders($("folder-pick"));
     const name = $("folder-name");
     name.maxLength = FOLDER_NAME_MAX;
@@ -90,7 +104,7 @@ export class Arranger {
       }
     });
     // The Orb's ring takes the arrow keys, but not from the bar's fields
-    $("tools-row").addEventListener("keydown", (event) => {
+    $("tools").addEventListener("keydown", (event) => {
       if (event.target.matches("input, select")) {
         event.stopPropagation();
       }
@@ -185,6 +199,7 @@ export class Arranger {
     }
     this.past.push(before);
     this.unsaved.push(edit);
+    this.told = null;
     this.menu.draw();
     this.save();
     return true;
@@ -198,13 +213,17 @@ export class Arranger {
     this.putDown(true);
     const [before, now] = [this.past.pop(), this.home];
     this.unsaved.push((home) => (same(home, now) ? before : home));
+    this.told = null;
     this.menu.draw();
     this.save();
   }
 
   reset() {
     this.putDown(false);
-    this.change(() => NOTHING);
+    if (this.change(() => NOTHING)) {
+      this.say("Every game is back, from A to Z. Undo brings your menu back.");
+      this.reveal(this.key());
+    }
   }
 
   // One request at a time, and what changes meanwhile goes with the next. The bot takes an arrangement only when it was
@@ -302,6 +321,7 @@ export class Arranger {
     }
     // A name still being typed counts
     $("folder-name").blur();
+    this.sheet.close();
     this.carry.end(false);
     this.putDown(false);
     this.on = false;
@@ -316,14 +336,17 @@ export class Arranger {
     this.open();
     if (this.on && event.detail === 0) {
       this.stop()?.focus({ preventScroll: true });
-      this.say(TOUCH.matches ? TOUCH_HINT : KEY_HINT);
+      this.say(TOUCH.matches ? this.hint() : KEY_HINT);
     }
+  }
+
+  hint() {
+    return `${TOUCH.matches ? "Tap" : "Click"} ${HINT}`;
   }
 
   // Focus on a game stays there. The Done button goes away
   leave() {
     const onGame = $("games").contains(document.activeElement);
-    this.menu.sounds.play("back");
     this.putDown(true);
     this.close();
     if (!onGame) {
@@ -363,6 +386,10 @@ export class Arranger {
   // The Orb's ring selected another pod (menu.js)
   selected() {
     if (this.on) {
+      // A line about another game is over
+      if (this.key() !== this.toldAt) {
+        this.told = null;
+      }
       this.mark();
       this.drawBar();
     }
@@ -388,7 +415,34 @@ export class Arranger {
     } else {
       this.told = null;
       this.choose(key);
+      this.reveal(key);
     }
+  }
+
+  // Scrolls a game out from behind the bar. The Orb's ring turns to it by itself. A card gliding to its new place
+  // scrolls once it is there: until then the browser takes it to be where the glide shows it
+  async reveal(key) {
+    const card = !this.inOrb() && this.card(key);
+    if (card) {
+      await Promise.allSettled(card.getAnimations().map((glide) => glide.finished));
+      if (!this.carry.held) {
+        card.scrollIntoView({ block: "nearest" });
+      }
+    }
+  }
+
+  // A right click on a game, or the keyboard's menu key, starts arranging with that one. A finger's long press sends the
+  // same event, and by then it has the game in hand
+  rightClicked(event) {
+    const card = event.target.closest(".card[data-key]");
+    if (!card || this.carry.press || (!this.on && !this.menu.ready())) {
+      return;
+    }
+    event.preventDefault();
+    this.menu.sounds.play("select");
+    this.open();
+    this.told = null;
+    this.choose(card.dataset.key);
   }
 
   // ---------- In hand: the finger or the mouse (carry.js) ----------
@@ -428,11 +482,12 @@ export class Arranger {
   }
 
   makeRoom(key, index) {
-    if (this.around(key).list[index]?.key === key) {
+    const from = this.around(key).list.findIndex((item) => item.key === key);
+    if (from === index) {
       return;
     }
     this.preview = this.moveTo(key, index);
-    this.menu.sounds.play("move");
+    this.menu.sounds.move(index - from);
     this.menu.draw();
   }
 
@@ -441,7 +496,7 @@ export class Arranger {
     this.mark();
     const into = taking && this.find(taking);
     if (into) {
-      this.menu.sounds.play("move");
+      this.menu.sounds.play("select");
       this.say(into.games ? `Let go to put it in ${into.name}.` : `Let go to make a folder with ${into.name}.`);
     } else {
       this.say(null);
@@ -484,6 +539,11 @@ export class Arranger {
     this.hand = null;
     this.mark();
     this.drawBar();
+    // The bar shows the name again now that nothing is in hand
+    if (this.unnamed) {
+      this.unnamed = false;
+      this.nameFolder();
+    }
   }
 
   // ---------- Folders and hidden games ----------
@@ -493,19 +553,65 @@ export class Arranger {
     const id = newId();
     const folder = this.find(taking).games ? taking : null;
     this.change((home) => (folder ? place(games, home, key, null, folder) : makeFolder(games, home, id, taking, key)));
-    this.menu.sounds.play("select");
+    this.menu.sounds.play("confirm");
     this.choose(folder ?? folderOf(this.home, key));
-    if (!folder) {
-      this.nameFolder();
-    }
+    this.unnamed = !folder;
   }
 
-  // A new folder waits for its name. Not on a phone, whose keyboard would come up over the menu unasked
+  // A new folder waits for its name. A phone's keyboard would come up over the menu unasked, so there the bar says
+  // where to type it
   nameFolder() {
-    if (!TOUCH.matches) {
+    if (TOUCH.matches) {
+      this.say("New folder made. Tap its name to change it.");
+    } else {
       $("folder-name").focus({ preventScroll: true });
       $("folder-name").select();
     }
+  }
+
+  // The sheet with a folder's name and a switch for every game, for a new folder without a key
+  openSheet(key = null) {
+    this.putDown(true);
+    this.told = null;
+    this.opener = document.activeElement;
+    this.sheet.open(this.home.folders.find((folder) => folderKey(folder) === key));
+  }
+
+  // One of the sheet's switches. The first game in makes the folder
+  fill(id, name, key, on) {
+    const { games } = this;
+    const folder = folderKey({ id });
+    if (!on) {
+      this.change(this.outOf(key, folder));
+    } else if (this.home.folders.some((one) => one.id === id)) {
+      this.change((home) => place(games, home, key, null, folder));
+    } else {
+      this.change((home) => {
+        const made = makeFolder(games, home, id, key);
+        return name ? renameFolder(made, folder, name) : made;
+      });
+    }
+  }
+
+  takeApart(key) {
+    const { games } = this;
+    const { name } = this.home.folders.find((folder) => folderKey(folder) === key);
+    this.change((home) => openUp(games, home, key));
+    this.say(`${name} is gone, and its games are back in your menu.`);
+    // The button that opened the sheet went with the folder
+    this.stop()?.focus({ preventScroll: true });
+  }
+
+  // The folder is chosen once its sheet closes, ready to be moved
+  closed(key) {
+    if (this.on && this.find(key)) {
+      this.choose(key);
+    }
+    this.opener?.focus({ preventScroll: true });
+  }
+
+  picture(game) {
+    return this.menu.picture(game);
   }
 
   // The bar's list of folders: into one, into a new one, or out of the one it is in
@@ -550,7 +656,7 @@ export class Arranger {
   // ---------- Buttons and keys ----------
 
   // One place earlier or later: at once with the bar's buttons, and only shown while the keyboard holds it
-  step(key, by) {
+  step(key, by, button = false) {
     const { list } = this.around(key);
     const from = list.findIndex((item) => item.key === key);
     const to = clamp(from + by, 0, list.length - 1);
@@ -565,10 +671,8 @@ export class Arranger {
     } else {
       this.change(edit);
     }
-    this.menu.sounds.play("move");
-    if (!this.inOrb()) {
-      this.card(key).scrollIntoView({ block: "nearest" });
-    }
+    this.menu.sounds.move(by, button);
+    this.reveal(key);
   }
 
   pickUp(key) {
@@ -674,6 +778,7 @@ export class Arranger {
     } else if (this.menu.folder()) {
       this.menu.openFolder(null);
     } else if (this.on) {
+      this.menu.sounds.play("back");
       this.leave();
     } else {
       return false;
@@ -709,6 +814,7 @@ export class Arranger {
       card.classList.toggle("held", key === this.hand && this.byKeys);
       card.classList.toggle("taking", key === this.taking);
       this.markHidden(card, this.on && tucked(key));
+      this.markGrip(card);
     }
   }
 
@@ -727,9 +833,24 @@ export class Arranger {
     }
   }
 
+  // The dots a game is dragged by. In the Orb they ride on the part of the tab that ends at the screen's edge. They
+  // are for the eye and the pointer: the keyboard has keys of its own
+  markGrip(card) {
+    const grip = card.querySelector(".grip");
+    if (!this.on) {
+      grip?.remove();
+    } else if (!grip) {
+      const dots = el("span", "grip");
+      dots.setAttribute("aria-hidden", "true");
+      dots.append(icon(document, "grip"));
+      (card.querySelector(".plate-bg") ?? card).append(dots);
+    }
+  }
+
   // Shows a line in the bar until the next choice, or with null what the bar says by itself
   say(text) {
     this.told = text;
+    this.toldAt = this.key();
     this.drawBar();
   }
 
@@ -743,15 +864,17 @@ export class Arranger {
     const key = this.key();
     const item = key && this.find(key);
     $("tools-row").hidden = !item;
+    $("name-box").hidden = !item?.games;
     $("tools").classList.toggle("holding", Boolean(this.hand));
     $("tools").classList.toggle("failed", Boolean(this.problem));
+    $("tools").classList.toggle("for-folder", Boolean(item?.games));
     if (item) {
       this.drawTools(item, home);
     }
     $("tools-name").textContent = item ? item.name : "";
     $("save-again").hidden = !this.problem;
-    const hint = TOUCH.matches ? TOUCH_HINT : HINT;
-    const line = this.problem ?? this.told ?? (item && (this.chosen || this.past.length) ? this.placeLine(item) : hint);
+    const chosen = item && (this.chosen || this.past.length || home.hidden.includes(key));
+    const line = this.problem ?? this.told ?? (chosen ? this.placeLine(item) : this.hint());
     if ($("tools-say").textContent !== line) {
       $("tools-say").textContent = line;
     }
@@ -781,7 +904,8 @@ export class Arranger {
     };
     move("move-earlier", "earlier", at > 0);
     move("move-later", "later", at < list.length - 1);
-    name.hidden = !folder;
+    $("edit-games").hidden = !folder;
+    $("edit-games").setAttribute("aria-label", `Edit ${item.name}`);
     $("open-folder").hidden = !folder || item.key === this.menu.folder();
     $("folder-pick").hidden = folder;
     $("hide-game").hidden = folder;
@@ -791,15 +915,19 @@ export class Arranger {
     if (!folder) {
       this.drawFolders(item, home);
       const hidden = home.hidden.includes(item.key);
-      $("hide-game").setAttribute("aria-pressed", String(hidden));
-      $("hide-game").setAttribute("aria-label", `Hide ${item.name}`);
+      const act = hidden ? "Show" : "Hide";
+      $("hide-game").classList.toggle("showing", hidden);
+      $("hide-game").querySelector("span").textContent = act;
+      $("hide-game").setAttribute("aria-label", `${act} ${item.name}`);
       $("hide-game").title = hidden ? "Show in your menu" : "Hide from your menu";
     }
   }
 
   drawFolders(item, home) {
     const folders = home.folders.map((folder) => [folderKey(folder), folder.name]);
-    const choices = [["", "No folder"], ...folders, [NEW, "Make a new folder"]];
+    const inside = folderOf(home, item.key);
+    const add = NARROW.matches ? "Folder" : "Add to folder";
+    const choices = [["", inside ? "Take out of folder" : add], ...folders, [NEW, "+ New folder"]];
     const list = $("folder-pick");
     if (this.passing) {
       return;
@@ -809,7 +937,7 @@ export class Arranger {
       list.dataset.shown = JSON.stringify(choices);
       list.replaceChildren(...choices.map(([value, label]) => option(value, label)));
     }
-    list.value = folderOf(home, item.key) ?? "";
+    list.value = inside ?? "";
     list.setAttribute("aria-label", `Folder for ${item.name}`);
   }
 
@@ -817,7 +945,12 @@ export class Arranger {
     if (item.games && item.key === this.menu.folder()) {
       return `${count(item.games)}.`;
     }
-    const { list } = this.around(item.key);
-    return `Place ${list.findIndex((other) => other.key === item.key) + 1} of ${list.length}.`;
+    if (this.home.hidden.includes(item.key)) {
+      return "Hidden from your menu. Show brings it back.";
+    }
+    const { list, into } = this.around(item.key);
+    const seen = list.filter((other) => !this.home.hidden.includes(other.key));
+    const where = into ? this.items().find((other) => other.key === into).name : "your menu";
+    return `Place ${seen.findIndex((other) => other.key === item.key) + 1} of ${seen.length} in ${where}.`;
   }
 }

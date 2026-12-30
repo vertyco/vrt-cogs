@@ -444,8 +444,23 @@ body:not([data-theme]) .skeleton {
   white-space: nowrap;
 }
 
+/* A card has the height for all of the words, with the coin at the start of the first line */
 .grid .economy {
+  display: block;
   align-self: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  text-wrap: balance;
+}
+
+.grid .economy .coin {
+  display: inline-block;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.grid .economy-text {
+  white-space: normal;
 }
 
 /* Compact rows keep their one-line height: the badge sits beside the name */
@@ -557,7 +572,7 @@ body.playing .currency-tip {
   transition: transform 0.2s ease;
 }
 
-body.panel-open .scrim {
+body.panel-open #scrim {
   opacity: 1;
   pointer-events: auto;
 }
@@ -654,6 +669,100 @@ body.panel-open .panel {
   font-size: 0.8rem;
 }
 
+/* Who a tab's settings are for */
+.tab-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+/* My look comes in parts, each under a heading */
+.part,
+.part-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.part-more[hidden] {
+  display: none;
+}
+
+.part + .part {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.part-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+/* One button for each choice, side by side, with the player's lit */
+.picks {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.pick {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 8px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pick[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.switch-note {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* A volume's name and how loud it is, over its slider */
+.volume-field {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  padding: 8px 12px 0;
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.volume-level {
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.volume-field .volume,
+.volume-field .field-note {
+  grid-column: 1 / -1;
+}
+
+.volume-field .field-note {
+  margin: -6px 0 10px;
+}
+
 /* A volume slider: a thin track lit up to the knob. The box is a finger's height though the track is thin */
 .volume {
   --track-lit: var(--accent);
@@ -732,7 +841,8 @@ select {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 5px;
+  padding: 4px 4px 2px;
 }
 
 .swatch,
@@ -753,7 +863,8 @@ select {
 }
 
 /* The chosen color wears a white ring a little way out from it */
-.swatch[aria-pressed="true"] {
+.swatch[aria-pressed="true"],
+.custom-color.chosen {
   box-shadow:
     0 0 0 2px var(--panel),
     0 0 0 4px #ffffff;
@@ -861,9 +972,10 @@ input[type="color"]::-webkit-color-swatch {
   border-top: 1px solid var(--line);
 }
 
-/* Nothing on the Stats tab can be saved or reset */
+/* Nothing on the Stats tab can be saved or reset. My look saves by itself, and its button tries a failed save again */
 .panel.read-only #reset,
-.panel.read-only #save {
+.panel.read-only #save,
+.panel.own:not(.unsaved) #save {
   display: none;
 }
 
@@ -909,6 +1021,7 @@ input[type="color"]::-webkit-color-swatch {
 @media (pointer: coarse) {
   select,
   .tab,
+  .pick,
   .primary,
   .secondary {
     min-height: 44px;
@@ -921,9 +1034,10 @@ input[type="color"]::-webkit-color-swatch {
 
   .swatches {
     display: grid;
+    padding: 4px 0 2px;
     grid-template-columns: repeat(5, 40px);
-    justify-content: start;
-    gap: 10px 16px;
+    justify-content: space-between;
+    gap: 12px 8px;
   }
 
   .swatch,

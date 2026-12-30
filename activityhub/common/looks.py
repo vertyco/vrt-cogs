@@ -21,7 +21,7 @@ BUILTIN_LOOK = {
     "fps": True,
     # How loud the menu sounds are, 0 to 100
     "volume": 100,
-    # The menu's background loop, which plays only while the menu sounds are on
+    # The menu's background tracks, which play only while the menu sounds are on
     "music": True,
     # How loud every game is, 0 to 100, on top of the game's own volume
     "gameVolume": 100,

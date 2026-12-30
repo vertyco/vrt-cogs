@@ -44,6 +44,26 @@ const ICONS = {
     '<rect x="3" y="3" width="7.5" height="7.5" rx="1.8"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8"/>' +
     '<rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8"/>' +
     '<rect x="14" y="14" width="7.5" height="7.5" rx="1.8" transform="rotate(20 17.75 17.75)"/>',
+  // The menu's themes and layouts, in the settings
+  tiles:
+    '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>' +
+    '<rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
+  orb:
+    '<circle cx="8" cy="12" r="5.5"/><path d="M17.5 5.5h3M19 12h2M17.5 18.5h3"/>' +
+    '<path d="M13.6 5.5h.01M15.6 12h.01M13.6 18.5h.01" stroke-width="3"/>',
+  rows:
+    '<rect x="3.5" y="4" width="5" height="6" rx="1.4"/><rect x="3.5" y="14" width="5" height="6" rx="1.4"/>' +
+    '<path d="M12 7h8.5M12 17h8.5"/>',
+  lines: '<path d="M4 5.5h16M4 10h16M4 14.5h16M4 19h16"/>',
+  // A place to take hold of a game
+  grip:
+    '<path d="M9 5.5h.01M15 5.5h.01M9 12h.01M15 12h.01M9 18.5h.01M15 18.5h.01" stroke-width="3.2"/>',
+  newFolder:
+    '<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2.4-2.6A1 1 0 0 0 8.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>' +
+    '<path d="M12 10v6M9 13h6"/>',
+  pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+  // A list with some of it ticked
+  pick: '<path d="M3 6.5l1.8 1.8L8 5M3 16.5l1.8 1.8L8 15M12 7h9M12 17h9"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
 };
 
@@ -98,14 +118,15 @@ export function statusText(person) {
   return person.game ? "Playing" : "In the menu";
 }
 
-// One person in a list: picture, name, what they're doing, and a Join button when `join` is given
+// One person in a list: picture, name, what they're doing, and a Join button when `join` is given. Someone in the menu
+// stands under a heading that says so
 export function personRow(doc, person, join) {
   const row = make(doc, "li", "hub-person");
   const text = make(doc, "span", "hub-person-text");
-  text.append(
-    make(doc, "span", "hub-person-name", person.you ? `${person.name} (you)` : person.name),
-    make(doc, "span", "hub-person-status", statusText(person)),
-  );
+  text.append(make(doc, "span", "hub-person-name", person.you ? `${person.name} (you)` : person.name));
+  if (person.game || person.away || person.status) {
+    text.append(make(doc, "span", "hub-person-status", statusText(person)));
+  }
   row.append(avatar(doc, person), text);
   if (join) {
     const button = make(doc, "button", "hub-join", "Join");
