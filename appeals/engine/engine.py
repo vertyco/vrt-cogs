@@ -1,4 +1,5 @@
 import logging
+import sqlite3
 from pathlib import Path
 
 from discord.ext import commands
@@ -10,6 +11,9 @@ from .common import find_piccolo_executable, get_root, is_unc_path, run_shell
 from .errors import DirectoryError, UNCPathError
 
 log = logging.getLogger("red.vrt.appeals.engine")
+
+# Seconds a query waits for another connection to let go of the database before "database is locked"
+BUSY_TIMEOUT = 30
 
 
 async def register_cog(
@@ -59,10 +63,27 @@ async def register_cog(
                 log.error(diagnoses + "\nOne or more migrations failed to run!")
 
     log.debug("Fetching database engine")
-    db = SQLiteEngine(path=str(save_path / "db.sqlite"))
+    db = SQLiteEngine(path=str(save_path / "db.sqlite"), timeout=BUSY_TIMEOUT)
+    await enable_wal(db)
     for table_class in tables:
         table_class._meta.db = db
     return db
+
+
+async def enable_wal(db: SQLiteEngine) -> None:
+    """Turns on write-ahead logging, so reads keep working while a write is being saved. The file stays in this mode
+
+    Args:
+        db (SQLiteEngine): The engine of the database file to switch.
+    """
+    try:
+        rows = await db.run_ddl("PRAGMA journal_mode = WAL")
+    except sqlite3.OperationalError as e:
+        # The database works without it, so the cog still loads and the next load tries again
+        log.warning("Couldn't turn on write-ahead logging", exc_info=e)
+        return
+    if rows[0]["journal_mode"] != "wal":
+        log.warning("This database can't use write-ahead logging, it stays on %s", rows[0]["journal_mode"])
 
 
 async def run_migrations(

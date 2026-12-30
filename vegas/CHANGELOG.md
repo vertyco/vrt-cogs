@@ -1,5 +1,10 @@
 # Vegas Changelog
 
+## 0.8.1
+
+- A slow disk could end a Hold'em table or cut a Slots pull short with a `database is locked` error. Reads no longer wait for a save to finish, and a save waits up to 30 seconds for another one instead of 5.
+- The database now uses write-ahead logging, which adds a `db.sqlite-wal` and a `db.sqlite-shm` file next to `db.sqlite` while it is in use. If you copy the database of a running bot, copy all three.
+
 ## 0.8.0
 
 A free spin of a prize wheel every day, for servers that turn it on.

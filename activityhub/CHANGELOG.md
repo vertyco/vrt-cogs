@@ -1,5 +1,10 @@
 # ActivityHub Changelog
 
+## 0.23.1
+
+- A slow disk could make the play log fail with a `database is locked` error. Reads no longer wait for a save to finish, and a save waits up to 30 seconds for another one instead of 5.
+- The database now uses write-ahead logging, which adds a `db.sqlite-wal` and a `db.sqlite-shm` file next to `db.sqlite` while it is in use. If you copy the database of a running bot, copy all three.
+
 ## 0.23.0
 
 The Orb theme looks, moves and sounds much closer to the 2001 console dashboard it copies, and it is easier for players to make the menu their own.
