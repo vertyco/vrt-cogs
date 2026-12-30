@@ -1693,8 +1693,6 @@ What `fakes.py` gives you:
 - `FakeConn(ctx, room)` stands in for `conn`. It keeps what was sent in `conn.sent`, and refuses a message the hub would refuse for NaN, Infinity or a top-level `activityhub` field. It checks nothing else about a message.
 - `FakeRoom()` stands in for `conn.room`.
 
-The hub's own tests (`activityhub/tests/fakes.py`) use the same kind of stand-ins for Discord's users and servers.
-
 **Python errors** go to the bot's log, like any other cog's. Look for lines starting with `Action <key>.<name>` (followed by "failed", "returned ... instead of a dict", "returned something that isn't JSON", "returned an empty error", "returned an error that isn't text" or "returned the reserved field 'activityhub'"), `Live connection ... handler of <key> failed`, or `Raw route ... of <key>` (followed by "failed" or "returned ..., not a response"). When you test as the bot owner, "Something went wrong." on the page also includes the reason, like "(Only you see this, as the bot owner: KeyError: 'points'. The bot's log has the full error.)". Other players only see "Something went wrong."
 
 **Is my game loaded?** `[p]activityhub games` lists every game the hub knows with the Discord scopes it asks for, marks games the owner turned off with `[turned off]`, and lists refused cogs under "Refused:" with the reason.
