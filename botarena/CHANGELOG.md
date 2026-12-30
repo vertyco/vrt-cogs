@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.2
+
+- Picking a spawn order for a bot no longer says "interaction failed". The choice was saved, but the menu never updated to show it.
+
 ## 1.4.1
 
 - Replaying a campaign mission you already beat now pays the full credit reward, the same as the first win. Replays used to pay only 25%. The replay entry fee stays at 25%.

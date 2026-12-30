@@ -291,11 +291,12 @@ class SpawnOrderRow(ui.ActionRow["ChassisEditorLayout"]):
 
     @ui.select(placeholder="Set spawn order...")
     async def spawn_order_select(self, interaction: discord.Interaction, select: ui.Select):
-        new_order = int(select.values[0])
-        self._view.chassis.spawn_order = new_order
-        self._view.cog.save()
-        await self._view.refresh()
-        await self._view.send(interaction)
+        # Refreshing takes this row off the view, which clears self.view
+        view: ChassisEditorLayout = self.view
+        view.chassis.spawn_order = int(select.values[0])
+        view.cog.save()
+        await view.refresh()
+        await view.send(interaction)
 
 
 class ChassisEditorLayout(BotArenaView):
