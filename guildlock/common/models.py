@@ -25,3 +25,4 @@ class DB(FriendlyBase):
     bot_ratio: int = 0
     whitelist: list[int] = []
     blacklist: list[int] = []
+    leave_messages: dict[str, str] = {}  # {leave reason: custom message}

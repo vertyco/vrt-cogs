@@ -28,7 +28,7 @@ class GuildLock(BaseCommands, Listener, commands.Cog, metaclass=CompositeMetaCla
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "0.2.4"
+    __version__ = "0.3.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -83,15 +83,33 @@ class GuildLock(BaseCommands, Listener, commands.Cog, metaclass=CompositeMetaCla
         }
         return mapping[log_type]
 
+    async def get_owner(self, guild: discord.Guild) -> discord.Member | discord.User | None:
+        """Without the members intent the owner is usually not cached, so guild.owner is None"""
+        try:
+            return guild.owner or await self.bot.get_or_fetch_user(guild.owner_id)
+        except Exception as e:
+            log.warning(f"Failed to look up the owner of {guild.name} ({guild.id})", exc_info=e)
+            return None
+
     async def notify_guild(self, log_type: str, guild: discord.Guild):
-        message = self.notify_reason(log_type, guild)
-        if guild.system_channel and guild.system_channel.permissions_for(guild.me).send_messages:
-            await guild.system_channel.send(message)
-        else:
-            for channel in guild.text_channels:
-                if channel.permissions_for(guild.me).send_messages:
-                    await channel.send(message)
-                    break
+        """Failed sends are logged instead of raised so that the bot still leaves"""
+        message = self.db.leave_messages.get(log_type) or self.notify_reason(log_type, guild)
+        channels = [guild.system_channel, *guild.text_channels]
+        channel = next((c for c in channels if c and c.permissions_for(guild.me).send_messages), None)
+        if channel:
+            try:
+                await channel.send(message)
+                return
+            except Exception as e:
+                log.warning(f"Failed to send leave message in {guild.name} ({guild.id})", exc_info=e)
+
+        owner = await self.get_owner(guild)
+        if not owner:
+            return
+        try:
+            await owner.send(f"**{guild.name}**: {message}")
+        except Exception as e:
+            log.warning(f"Failed to DM leave message to the owner of {guild.name} ({guild.id})", exc_info=e)
 
     async def log_leave(self, reason: str, guild: discord.Guild):
         if not self.db.log_channel:
@@ -105,8 +123,8 @@ class GuildLock(BaseCommands, Listener, commands.Cog, metaclass=CompositeMetaCla
         if not log_channel:
             return
         can_send = [
-            log_channel.permissions_for(guild.me).send_messages,
-            log_channel.permissions_for(guild.me).embed_links,
+            log_channel.permissions_for(log_guild.me).send_messages,
+            log_channel.permissions_for(log_guild.me).embed_links,
         ]
         if not all(can_send):
             log.warning(f"Missing permission to send log to {log_channel.name}\nMessage: {reason}")
@@ -115,8 +133,9 @@ class GuildLock(BaseCommands, Listener, commands.Cog, metaclass=CompositeMetaCla
         embed = discord.Embed(description=_("Reason: {}").format(reason))
         embed.set_author(name=_("Left {}").format(guild.name), icon_url=guild.icon)
 
-        footer = _("Owner: {}").format(f"{guild.owner.name} ({guild.owner_id})")
-        embed.set_footer(text=footer, icon_url=guild.owner.display_icon)
+        owner = await self.get_owner(guild)
+        footer = _("Owner: {}").format(f"{owner.name if owner else _('Unknown')} ({guild.owner_id})")
+        embed.set_footer(text=footer, icon_url=owner.display_avatar if owner else None)
 
         try:
             await log_channel.send(embed=embed)

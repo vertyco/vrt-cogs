@@ -4,6 +4,7 @@ import math
 import typing as t
 from collections import defaultdict
 from io import StringIO
+from textwrap import shorten
 
 import discord
 from redbot.core import commands
@@ -65,6 +66,10 @@ class Base(MixinMeta):
             n = _("Guild Blacklist")
             v = "\n".join([str(i) for i in self.db.blacklist]) if self.db.blacklist else _("None Set")
             embed.add_field(name=n, value=v, inline=False)
+
+            n = _("Custom Leave Messages")
+            v = "\n".join(f"`{k}`: {shorten(msg, 150, placeholder='...')}" for k, msg in self.db.leave_messages.items())
+            embed.add_field(name=n, value=v or _("None Set"), inline=False)
             await ctx.send(embed=embed)
 
     @guildlock.command(aliases=["chan"])
@@ -155,6 +160,42 @@ class Base(MixinMeta):
         else:
             self.db.whitelist.append(guild_id)
             txt = _("Guild added to the whitelist")
+        await ctx.send(txt)
+        await self.save()
+
+    @guildlock.command(name="message")
+    async def leave_message(
+        self,
+        ctx: commands.Context,
+        reason: t.Literal["botfarms", "minmembers", "blacklist", "whitelist", "limit"],
+        *,
+        message: str = "",
+    ):
+        """
+        Set the message the bot sends to a server before leaving it.
+
+        Each leave reason has its own message. Leave the message blank to go back to the default.
+        If the bot can't post in the server, it DMs the message to the server owner instead.
+
+        **Reasons**
+        - `botfarms`: the server has a bot ratio above the set percentage.
+        - `minmembers`: the server has a member count below the set amount.
+        - `blacklist`: the server is in the blacklist.
+        - `whitelist`: the server is not in the whitelist.
+        - `limit`: the bot is already in the maximum amount of servers.
+
+        **Example**
+        `[p]guildlock message whitelist This bot is invite only, request access at https://discord.gg/example`
+        """
+        # Leaves room under Discord's 2000 character limit for the server name in the owner's DM
+        if len(message) > 1800:
+            return await ctx.send(_("The message can't be longer than {} characters").format("**1800**"))
+        if message:
+            self.db.leave_messages[reason] = message
+            txt = _("Leave message for {} set to:").format(f"`{reason}`") + f"\n{message}"
+        else:
+            self.db.leave_messages.pop(reason, None)
+            txt = _("Leave message for {} reset to the default").format(f"`{reason}`")
         await ctx.send(txt)
         await self.save()
 
@@ -252,14 +293,14 @@ class Base(MixinMeta):
             "botfarms": _("There are no guilds to leave with a bot ratio higher than {}%").format(self.db.bot_ratio),
             "minmembers": _("There are no guilds to leave that have less than {} members").format(self.db.min_members),
             "blacklist": _("There are no guilds to leave that are in the blacklist"),
-            "whitelist": _("There are no guilds to leave that are in the whitelist"),
+            "whitelist": _("There are no guilds to leave that are not in the whitelist"),
         }
         if not guilds:
             return await ctx.send(texts[check])
 
         grammar = _("guild") if len(guilds) == 1 else _("guilds")
         txt = _("Are you sure you want to leave {}?").format(f"**{len(guilds)}** {grammar}")
-        joined = "\n".join(f"- {i.name} ({i.id}) [{i.owner.name}]" for i in guilds)
+        joined = "\n".join(f"- {i.name} ({i.id}) [{i.owner.name if i.owner else i.owner_id}]" for i in guilds)
 
         if len(joined) > 3900:
             file = text_to_file(joined, filename=_("Guilds to Leave") + ".txt")
