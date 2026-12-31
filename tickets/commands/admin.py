@@ -13,7 +13,7 @@ from redbot.core.utils.chat_formatting import box
 from ..abc import MixinMeta
 from ..common.menu import SMALL_CONTROLS, MenuButton, menu
 from ..common.models import DayHours, ModalField, Panel, TicketMessage
-from ..common.utils import format_optin_list, prune_invalid_tickets, update_active_overview
+from ..common.utils import find_members, format_optin_list, prune_invalid_tickets, update_active_overview
 from ..common.views import PanelView, TestButton, confirm, wait_reply
 
 log = logging.getLogger("red.vrt.admincommands")
@@ -1079,10 +1079,11 @@ class AdminCommands(MixinMeta):
                 role = ctx.guild.get_role(role_id)
                 if role:
                     suproles += f"{role.mention}({mention_toggle})\n"
+        members = await find_members(ctx.guild, [*conf.blacklist, *conf.ping_optins])
         blacklisted = ""
         if conf.blacklist:
             for uid_or_rid in conf.blacklist:
-                user_or_role = ctx.guild.get_member(uid_or_rid) or ctx.guild.get_role(uid_or_rid)
+                user_or_role = members.get(uid_or_rid) or ctx.guild.get_role(uid_or_rid)
                 if user_or_role:
                     blacklisted += f"{user_or_role.mention}-{user_or_role.id}\n"
                 else:
@@ -1105,7 +1106,7 @@ class AdminCommands(MixinMeta):
             hidden_panels = ", ".join(f"`{p}`" for p in conf.overview_blacklist)
             embed.add_field(name=_("Hidden From Overview"), value=hidden_panels, inline=False)
 
-        optins = [m.mention for uid in conf.ping_optins if (m := ctx.guild.get_member(uid))]
+        optins = [m.mention for uid in conf.ping_optins if (m := members.get(uid))]
         embed.add_field(name=_("New Ticket Pings (Opted In)"), value=format_optin_list(optins), inline=False)
 
         if conf.thread_close:
@@ -1759,6 +1760,9 @@ class AdminCommands(MixinMeta):
         Adding a user to a thread pings them, so this is off by default
         """
         conf = self.db.get_conf(ctx.guild)
+        if not conf.auto_add and not self.bot.intents.members:
+            txt = _("I can't see who has the support roles without the server members intent, so auto-add won't work")
+            return await ctx.send(txt)
         conf.auto_add = not conf.auto_add
         await self.save()
         if conf.auto_add:

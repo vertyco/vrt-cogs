@@ -24,6 +24,7 @@ from .utils import (
     can_escalate,
     close_ticket,
     escalate_ticket,
+    find_members,
     format_response_time,
     format_working_hours_embed,
     get_average_response_time,
@@ -204,8 +205,8 @@ class CloseView(View):
     async def closeticket(self, interaction: Interaction, button: Button):
         if not interaction.guild or not interaction.channel:
             return
-        user = interaction.guild.get_member(interaction.user.id)
-        if not user:
+        user = interaction.user
+        if not isinstance(user, discord.Member):
             return
 
         conf = self.cog.db.get_conf(interaction.guild)
@@ -271,8 +272,8 @@ class CloseView(View):
     async def escalateticket(self, interaction: Interaction, button: Button):
         if not interaction.guild:
             return
-        user = interaction.guild.get_member(interaction.user.id)
-        if not user:
+        user = interaction.user
+        if not isinstance(user, discord.Member):
             return
         conf = self.cog.db.get_conf(interaction.guild)
         if self.channel.id not in conf.opened.get(self.owner_id, {}):
@@ -346,8 +347,10 @@ class SupportButton(Button):
 
     async def create_ticket(self, interaction: Interaction):
         guild: discord.Guild | None = interaction.guild
-        user: discord.Member | None = self.mock_user or guild.get_member(interaction.user.id) if guild else None
+        user: discord.Member | discord.User = self.mock_user or interaction.user
         if not isinstance(interaction.channel, discord.TextChannel) or not guild:
+            return
+        if not isinstance(user, discord.Member):
             return
 
         roles = [r.id for r in user.roles]
@@ -667,7 +670,8 @@ class SupportButton(Button):
                 text = text.replace("{" + str(k) + "}", str(v))
             return text
 
-        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
+        optin_members = await find_members(guild, conf.ping_optins)
+        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id, optin_members))
         content = "" if panel.threads else user.mention
         if support_mentions:
             if not panel.threads:
@@ -895,8 +899,8 @@ class LogView(View):
 
     @discord.ui.button(label="Join Ticket", style=ButtonStyle.green)
     async def join_ticket(self, interaction: Interaction, button: Button):
-        user = interaction.guild.get_member(interaction.user.id)
-        if not user:
+        user = interaction.user
+        if not isinstance(user, discord.Member):
             return
 
         # Check if ticket is escalated - only admins can join escalated tickets

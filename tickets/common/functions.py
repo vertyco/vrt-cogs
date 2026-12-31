@@ -12,6 +12,7 @@ from redbot.core.i18n import Translator
 from ..abc import MixinMeta
 from ..common.utils import (
     add_ticket_answer_fields,
+    find_members,
     format_response_time,
     format_working_hours_embed,
     get_average_response_time,
@@ -191,6 +192,8 @@ class Functions(MixinMeta):
         if not user_tickets:
             return "\n".join(lines)
 
+        claimer_ids = [ticket.claimed_by for ticket in user_tickets.values() if ticket.claimed_by]
+        claimers = await find_members(user.guild, claimer_ids)
         for channel_id, ticket in user_tickets.items():
             channel = user.guild.get_channel_or_thread(channel_id)
             channel_ref = channel.mention if channel else f"<#{channel_id}>"
@@ -199,7 +202,7 @@ class Functions(MixinMeta):
 
             details = []
             if ticket.claimed_by:
-                claimer = user.guild.get_member(ticket.claimed_by)
+                claimer = claimers.get(ticket.claimed_by)
                 if claimer:
                     details.append(f"claimed by {claimer.display_name}")
             if ticket.escalated:
@@ -277,7 +280,7 @@ class Functions(MixinMeta):
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
             return {"ok": False, "error": f"guild not found: {guild_id}"}
-        member = guild.get_member(int(user_id))
+        member = (await find_members(guild, [int(user_id)])).get(int(user_id))
         if member is None:
             return {"ok": False, "error": f"member not in guild: {user_id}"}
         conf = self.db.get_conf(guild)
@@ -562,7 +565,8 @@ class Functions(MixinMeta):
                 text = text.replace("{" + str(k) + "}", str(v))
             return text
 
-        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id))
+        optin_members = await find_members(guild, conf.ping_optins)
+        support_mentions.extend(get_optin_mentions(conf, guild, channel_or_thread, panel, user.id, optin_members))
         content = "" if panel.threads else user.mention
         if support_mentions:
             if not panel.threads:

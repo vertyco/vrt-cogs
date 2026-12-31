@@ -23,6 +23,7 @@ from .common.functions import Functions
 from .common.models import DB, GuildSettings, migrate_from_old_config, prune_old_events, run_migrations
 from .common.utils import (
     close_ticket,
+    find_members,
     get_ticket_owner,
     prune_invalid_tickets,
     record_response_time,
@@ -44,7 +45,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "3.9.3"
+    __version__ = "3.9.4"
 
     def format_help_for_context(self, ctx):
         helpcmd = super().format_help_for_context(ctx)
@@ -243,10 +244,17 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                 await self.close_orphaned_tickets(guild, guild_conf)
 
     async def close_orphaned_tickets(self, guild: discord.Guild, conf: GuildSettings) -> None:
-        """Close tickets whose owner can't be found in the server (they left, or the members intent is off)."""
-        reason = _("(Auto-Close) Cannot find the member, either they left or the server members intent was turned off")
+        """Close tickets whose owner is no longer in the server."""
+        reason = _("(Auto-Close) The ticket owner is no longer in the server")
         for uid, tickets in list(conf.opened.items()):
-            if guild.get_member(uid):
+            # Closing deletes the channel, so only do it when Discord confirms the owner is gone
+            try:
+                await self.bot.get_or_fetch_member(guild, uid)
+                continue
+            except discord.NotFound:
+                pass
+            except discord.HTTPException as e:
+                log.warning(f"Can't check if ticket owner {uid} is still in {guild.name}", exc_info=e)
                 continue
             try:
                 owner = await self.bot.get_or_fetch_user(uid)
@@ -353,9 +361,6 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
 
         # Refresh view for logs of opened tickets
         for uid, opened_tickets in conf.opened.items():
-            member = guild.get_member(uid)
-            if not member:
-                continue
             for ticket_channel_id, ticket_info in opened_tickets.items():
                 ticket_channel = guild.get_channel_or_thread(ticket_channel_id)
                 if not ticket_channel:
@@ -378,7 +383,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                     continue
                 log_channel = guild.get_channel(panel.log_channel)
                 if not log_channel:
-                    log.warning(f"Log channel no longer exits for {member.name}'s ticket in {guild.name}")
+                    log.warning(f"Log channel no longer exits for user {uid}'s ticket in {guild.name}")
                     continue
 
                 max_claims = ticket_info.max_claims
@@ -408,11 +413,13 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
             opened = conf.opened
             if not opened:
                 continue
-            for uid, tickets in opened.items():
-                member = guild.get_member(uid)
+            members = await find_members(guild, opened)
+            # Closing a ticket removes it from these dicts, so loop over copies
+            for uid, tickets in list(opened.items()):
+                member = members.get(uid)
                 if not member:
                     continue
-                for channel_id, ticket in tickets.items():
+                for channel_id, ticket in list(tickets.items()):
                     has_response = ticket.has_response
                     if has_response and channel_id not in self.valid:
                         self.valid.append(channel_id)

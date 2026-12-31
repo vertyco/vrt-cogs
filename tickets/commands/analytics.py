@@ -15,6 +15,7 @@ from ..common.models import (
     get_staff_stats_for_timespan,
     get_user_stats_for_timespan,
 )
+from ..common.utils import find_members
 
 log = logging.getLogger("red.vrt.tickets.analytics")
 _ = Translator("TicketsAnalytics", __file__)
@@ -246,10 +247,11 @@ class AnalyticsCommands(MixinMeta):
         if not user_data:
             return await ctx.send(_("No ticket data available."))
 
+        members = await find_members(ctx.guild, [user_id for user_id, __ in user_data[:limit]])
         lines = []
         medals = ["🥇", "🥈", "🥉"]
         for i, (user_id, count) in enumerate(user_data[:limit]):
-            user = ctx.guild.get_member(user_id) or self.bot.get_user(user_id)
+            user = members.get(user_id) or self.bot.get_user(user_id)
             name = user.display_name if user else f"Unknown ({user_id})"
             prefix = medals[i] if i < 3 else f"`{i + 1}.`"
             tickets_word = _("ticket") if count == 1 else _("tickets")

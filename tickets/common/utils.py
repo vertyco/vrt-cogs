@@ -447,17 +447,24 @@ async def escalate_thread(
     owner_id: int,
     admin_role_ids: set[int],
     support_role_ids: set[int],
-) -> list[str]:
-    # Threads have no role overwrites, so remove support members who are not admins
+) -> list[str] | None:
+    """Remove support staff who aren't admins from a thread (threads have no role overwrites).
+
+    Returns the names removed, or None if the thread's members couldn't be read. Discord limits that list to
+    bots with the server members intent.
+    """
     try:
         thread_members = await thread.fetch_members()
     except Exception as e:
         log.warning(f"Failed to fetch members of thread ticket {thread.id}", exc_info=e)
         thread_members = []
+    members = await find_members(thread.guild, [tm.id for tm in thread_members])
+    members.pop(thread.guild.me.id, None)
+    if not members:
+        return None
     removed = []
-    for tm in thread_members:
-        member = thread.guild.get_member(tm.id)
-        if not member or member.id == owner_id or member.id == thread.guild.me.id:
+    for member in members.values():
+        if member.id == owner_id:
             continue
         member_role_ids = {r.id for r in member.roles}
         is_support = bool(member_role_ids & support_role_ids)
@@ -498,6 +505,11 @@ async def escalate_ticket(
         removed = await escalate_thread(bot, channel, owner_id, admin_role_ids, support_role_ids)
 
     ticket.escalated = True
+    if removed is None:
+        return _(
+            "Ticket escalated to admins, but I couldn't see who is in this thread, so nobody was removed. "
+            "Please remove support staff by hand if needed."
+        )
     if removed:
         names = ", ".join(f"**{n}**" for n in removed)
         return _("Ticket escalated to admins. Removed: {}").format(names)
@@ -534,19 +546,50 @@ def get_ticket_owner(opened: dict[int, dict[int, "OpenedTicket"]], channel_id: i
     return None
 
 
+async def find_members(guild: discord.Guild, user_ids: t.Iterable[int]) -> dict[int, discord.Member]:
+    """Look up server members by ID, leaving out anyone who can't be found.
+
+    Without the server members intent hardly any members are cached, so the missing ones are requested from
+    Discord, up to 100 at a time. A failed request is logged, not raised.
+    """
+    found: dict[int, discord.Member] = {}
+    missing: list[int] = []
+    for user_id in set(user_ids):
+        if member := guild.get_member(user_id):
+            found[user_id] = member
+        else:
+            missing.append(user_id)
+    if guild.chunked:
+        # Every member is cached, so the missing ones aren't in the server
+        return found
+    for i in range(0, len(missing), 100):
+        try:
+            # Not cached: without the intent, Discord never tells the bot when a cached member's roles change
+            members = await guild.query_members(user_ids=missing[i : i + 100], limit=100, cache=False)
+        except Exception as e:
+            log.warning(f"Failed to look up members in {guild.name}", exc_info=e)
+            break
+        found.update({member.id: member for member in members})
+    return found
+
+
 def get_optin_mentions(
     conf: GuildSettings,
     guild: discord.Guild,
     channel: discord.TextChannel | discord.Thread,
     panel: Panel,
     opener_id: int,
+    members: dict[int, discord.Member] | None = None,
 ) -> list[str]:
-    """Mentions for opted-in staff who can see this ticket, skipping the opener"""
+    """Mentions for opted-in staff who can see this ticket, skipping the opener.
+
+    Pass members (from find_members) to use those instead of the bot's member cache.
+    """
     mentions = []
     for user_id in conf.ping_optins:
         if user_id == opener_id:
             continue
-        member = guild.get_member(user_id)
+        member = guild.get_member(user_id) if members is None else members.get(user_id)
         if not member:
             continue
         perms = channel.permissions_for(member)
@@ -719,7 +762,7 @@ async def close_ticket(
         return
 
     # Get closer name
-    closer = guild.get_member(closedby) or bot.get_user(closedby)
+    closer = (await find_members(guild, [closedby])).get(closedby) or bot.get_user(closedby)
     closer_name = escape_markdown(closer.name if closer else str(closedby))
 
     opened_ts = int(ticket.opened.timestamp())
@@ -1111,6 +1154,7 @@ async def prune_invalid_tickets(
 def prep_overview_text(
     guild: discord.Guild,
     opened: dict[int, dict[int, "OpenedTicket"]],
+    members: dict[int, discord.Member],
     mention: bool = False,
     hidden_panels: list[str] | None = None,
 ) -> str:
@@ -1118,7 +1162,7 @@ def prep_overview_text(
     hidden_panels = hidden_panels or []
     active: list[list[t.Any]] = []
     for uid, opened_tickets in opened.items():
-        member = guild.get_member(uid)
+        member = members.get(uid)
         if not member:
             continue
         for ticket_channel_id, ticket_info in opened_tickets.items():
@@ -1169,7 +1213,8 @@ async def update_active_overview(guild: discord.Guild, conf: "GuildSettings") ->
     if not channel.permissions_for(guild.me).send_messages:
         return
 
-    txt = prep_overview_text(guild, conf.opened, conf.overview_mention, conf.overview_blacklist)
+    members = await find_members(guild, conf.opened)
+    txt = prep_overview_text(guild, conf.opened, members, conf.overview_mention, conf.overview_blacklist)
     title = _("Ticket Overview")
     embeds = []
     attachments = []

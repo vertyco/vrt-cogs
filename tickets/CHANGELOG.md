@@ -1,5 +1,13 @@
 # Tickets Changelog
 
+## v3.9.4
+
+- **Fix**: Tickets works without the server members intent. Opening, closing, escalating and joining a ticket with the buttons used to fail for anyone the bot didn't have cached, which is nearly everyone without the intent. Ticket pings, the ticket overview, auto-close, stats and the Close button after a restart now find those members too. Thanks to eksime for the original pull request (#294).
+- **Fix**: When the cog loads, a ticket is only closed for a missing owner once Discord confirms the owner left the server. Since 3.9.2, a bot without the server members intent closed nearly every open ticket each time the cog loaded.
+- **Fix**: Auto-close for inactive tickets no longer stops working after it closes a ticket. It used to stay off until the cog was reloaded.
+- **Fix**: Escalating a thread ticket now says so when the bot can't see who is in the thread, instead of saying no support staff needed to be removed. Discord hides that list from bots without the server members intent, so support staff have to be removed by hand there.
+- **Change**: `[p]tickets autoadd` can't be turned on without the server members intent, because the bot can't see who has the support roles.
+
 ## v3.9.3
 
 - **Fix**: Opening a thread ticket for someone else with `[p]openfor` no longer adds the staff member who pressed the button to the thread, so Discord no longer posts their name there. Only the person the ticket is for gets added, plus support roles if auto-add is on. Staff who need to see the thread need the Manage Threads permission, a pinged support role or auto-add.
