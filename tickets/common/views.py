@@ -560,7 +560,7 @@ class SupportButton(Button):
                 index = (np.abs(arr - archive)).argmin()
                 auto_archive_duration = int(arr[index])
 
-                reason = _("{} ticket for {}").format(self.panel_name, str(interaction.user))
+                reason = _("{} ticket for {}").format(self.panel_name, str(user))
                 try:
                     channel_or_thread = await channel.create_thread(
                         name=channel_name,

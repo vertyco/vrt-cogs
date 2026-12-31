@@ -1,5 +1,10 @@
 # Tickets Changelog
 
+## v3.9.3
+
+- **Fix**: Opening a thread ticket for someone else with `[p]openfor` no longer adds the staff member who pressed the button to the thread, so Discord no longer posts their name there. Only the person the ticket is for gets added, plus support roles if auto-add is on. Staff who need to see the thread need the Manage Threads permission, a pinged support role or auto-add.
+- **Fix**: The audit log reason for a new thread ticket names the person the ticket is for, not whoever pressed the button.
+
 ## v3.9.2
 
 - **Fix**: When the cog loads, a ticket whose owner can't be found in the server is now closed properly, with the reason "Cannot find the member, either they left or the server members intent was turned off". The close posts the usual log and transcript and deletes the channel. Before, these tickets were silently dropped from the cog's records while their channels stayed open, so the cog no longer knew who owned them (this happened to every ticket when the bot ran without the server members intent).
