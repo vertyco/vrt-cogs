@@ -1,5 +1,9 @@
 # Tickets Changelog
 
+## v3.9.5
+
+- **Fix**: Auto-close for inactive tickets no longer stops for every server when the bot can't read or post in one ticket's channel. It logs the error and moves on to the next ticket. It also no longer stops if another server gets its first ticket settings while it is running.
+
 ## v3.9.4
 
 - **Fix**: Tickets works without the server members intent. Opening, closing, escalating and joining a ticket with the buttons used to fail for anyone the bot didn't have cached, which is nearly everyone without the intent. Ticket pings, the ticket overview, auto-close, stats and the Close button after a restart now find those members too. Thanks to eksime for the original pull request (#294).

@@ -45,7 +45,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "3.9.4"
+    __version__ = "3.9.5"
 
     def format_help_for_context(self, ctx):
         helpcmd = super().format_help_for_context(ctx)
@@ -403,7 +403,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                 log.info(f"Pruned {removed} analytics events past their retention period")
                 await self.save()
         actasks = []
-        for gid, conf in self.db.configs.items():
+        for gid, conf in list(self.db.configs.items()):
             guild = self.bot.get_guild(gid)
             if not guild:
                 continue
@@ -431,25 +431,25 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                         continue
                     now = datetime.datetime.now().astimezone()
                     opened_on = ticket.opened
-                    hastyped = await ticket_owner_hastyped(channel, member)
-                    if hastyped and channel_id not in self.valid:
-                        self.valid.append(channel_id)
-                        continue
-                    td = (now - opened_on).total_seconds() / 3600
-                    next_td = td + 0.33
-                    if td < inactive <= next_td:
-                        # Ticket hasn't expired yet but will in the next loop
-                        warning = _(
-                            "If you do not respond to this ticket "
-                            "within the next 20 minutes it will be closed automatically."
-                        )
-                        await channel.send(f"{member.mention}\n{warning}")
-                        continue
-                    elif td < inactive:
-                        continue
-
-                    time = "hours" if inactive != 1 else "hour"
                     try:
+                        hastyped = await ticket_owner_hastyped(channel, member)
+                        if hastyped and channel_id not in self.valid:
+                            self.valid.append(channel_id)
+                            continue
+                        td = (now - opened_on).total_seconds() / 3600
+                        next_td = td + 0.33
+                        if td < inactive <= next_td:
+                            # Ticket hasn't expired yet but will in the next loop
+                            warning = _(
+                                "If you do not respond to this ticket "
+                                "within the next 20 minutes it will be closed automatically."
+                            )
+                            await channel.send(f"{member.mention}\n{warning}")
+                            continue
+                        elif td < inactive:
+                            continue
+
+                        time = "hours" if inactive != 1 else "hour"
                         await close_ticket(
                             bot=self.bot,
                             member=member,
@@ -466,7 +466,7 @@ class Tickets(TicketCommands, Functions, commands.Cog, metaclass=CompositeMetaCl
                             f"Hours elapsed: {td}"
                         )
                     except Exception as e:
-                        log.error(f"Failed to auto-close ticket for {member} in {guild.name}\nException: {e}")
+                        log.error(f"Failed to check ticket {channel_id} for auto-close in {guild.name}\nException: {e}")
 
         if actasks:
             await asyncio.gather(*actasks)
