@@ -5,7 +5,7 @@ from redbot.core import commands
 from redbot.core.utils.chat_formatting import pagify
 
 from ..abc import MixinMeta
-from ..common.constants import BELL, BELL_OFF, CHECK, CROSS, GEAR, SHIELD
+from ..common.constants import BELL, BELL_OFF, CHECK, CROSS, GEAR, SHIELD, SYNC_FAILED
 from ..common.utils import (
     discord_timestamp,
     get_available_timezones,
@@ -67,35 +67,59 @@ class Admin(MixinMeta):
         await ctx.send(f"{GEAR} NoPing for regular users is now **{state}**.")
 
     @nopingset.command(name="add")
-    async def nopingset_add(self, ctx: commands.Context, user: discord.Member):
-        """Force-enable NoPing for a user."""
+    async def nopingset_add(self, ctx: commands.Context, target: discord.Member | discord.Role):
+        """Force-enable NoPing for a user, or block pings to a role.
+
+        Blocking a role only blocks pings to the role itself. Its members can still be pinged one by one.
+        """
         conf = self.db.get_conf(ctx.guild)
-        user_sched = conf.get_user(user.id)
-        if user_sched.enabled:
-            return await ctx.send(f"{user.display_name} already has NoPing enabled.")
-        user_sched.enabled = True
+        if isinstance(target, discord.Role):
+            if target.is_default():
+                return await ctx.send(f"{CROSS} NoPing can't block `@everyone`.")
+            if target.id in conf.roles:
+                return await ctx.send(f"Pings to the **{target.name}** role are already blocked.")
+            conf.roles.append(target.id)
+            msg = f"{BELL_OFF} Pings to the **{target.name}** role are now blocked."
+        else:
+            user_sched = conf.get_user(target.id)
+            if user_sched.enabled:
+                return await ctx.send(f"{target.display_name} already has NoPing enabled.")
+            user_sched.enabled = True
+            msg = f"{BELL_OFF} NoPing enabled for **{target.display_name}**."
         self.save()
-        await self.sync_automod_rules(ctx.guild.id)
-        await ctx.send(f"{BELL_OFF} NoPing enabled for **{user.display_name}**.")
+        success = await self.sync_automod_rules(ctx.guild.id)
+        await ctx.send(msg if success else SYNC_FAILED)
 
     @nopingset.command(name="remove")
-    async def nopingset_remove(self, ctx: commands.Context, user: discord.Member):
-        """Force-disable NoPing for a user and clear their schedule."""
+    async def nopingset_remove(self, ctx: commands.Context, target: discord.Member | discord.Role):
+        """Force-disable NoPing for a user and clear their schedule, or allow pings to a role again."""
         conf = self.db.get_conf(ctx.guild)
-        removed = conf.remove_user(user.id)
-        if not removed:
-            return await ctx.send(f"{user.display_name} doesn't have NoPing configured.")
+        if isinstance(target, discord.Role):
+            if target.id not in conf.roles:
+                return await ctx.send(f"Pings to the **{target.name}** role aren't blocked.")
+            conf.roles.remove(target.id)
+            msg = f"{BELL} The **{target.name}** role can be pinged again."
+        else:
+            if not conf.remove_user(target.id):
+                return await ctx.send(f"{target.display_name} doesn't have NoPing configured.")
+            msg = f"{BELL} NoPing disabled for **{target.display_name}** and schedule cleared."
         self.save()
-        await self.sync_automod_rules(ctx.guild.id)
-        await ctx.send(f"{BELL} NoPing disabled for **{user.display_name}** and schedule cleared.")
+        success = await self.sync_automod_rules(ctx.guild.id)
+        await ctx.send(msg if success else SYNC_FAILED)
 
     @nopingset.command(name="view", aliases=["list"])
     async def nopingset_view(self, ctx: commands.Context):
-        """List all users with NoPing enabled."""
+        """List all blocked roles and users with NoPing enabled."""
         conf = self.db.get_conf(ctx.guild)
         active_ids = conf.get_active_user_ids()
-        if not active_ids:
-            return await ctx.send("No users have NoPing enabled.")
+        if not active_ids and not conf.roles:
+            return await ctx.send("No users have NoPing enabled and no roles are blocked.")
+
+        role_lines = []
+        for rid in conf.roles:
+            role = ctx.guild.get_role(rid)
+            role_lines.append(f"{BELL_OFF} {role.name if role else 'Unknown'} ({rid}) - role")
+        role_lines.sort(key=lambda x: x.lower())
 
         lines = []
         for uid in active_ids:
@@ -110,27 +134,31 @@ class Admin(MixinMeta):
             lines.append(f"{status} {name} - {has_sched}{tz_info}")
 
         lines.sort(key=lambda x: x.lower())
-        txt = "\n".join(lines)
+        txt = "\n".join(role_lines + lines)
         color = await self.bot.get_embed_color(ctx)
         pages = [
-            discord.Embed(title="NoPing Users", description=page, color=color) for page in pagify(txt, page_length=800)
+            discord.Embed(title="NoPing Users and Roles", description=page, color=color)
+            for page in pagify(txt, page_length=800)
         ]
         for page in pages:
             await ctx.send(embed=page)
 
     @nopingset.command(name="prune")
     async def nopingset_prune(self, ctx: commands.Context):
-        """Remove users no longer in the server from NoPing."""
+        """Remove users and roles no longer in the server from NoPing."""
         conf = self.db.get_conf(ctx.guild)
         member_ids = {m.id for m in ctx.guild.members}
         to_remove = [uid for uid in conf.users if uid not in member_ids]
-        if not to_remove:
-            return await ctx.send("No users to prune.")
+        dead_roles = [rid for rid in conf.roles if not ctx.guild.get_role(rid)]
+        if not to_remove and not dead_roles:
+            return await ctx.send("No users or roles to prune.")
         for uid in to_remove:
             conf.remove_user(uid)
+        for rid in dead_roles:
+            conf.roles.remove(rid)
         self.save()
         await self.sync_automod_rules(ctx.guild.id)
-        await ctx.send(f"{CHECK} Pruned **{len(to_remove)}** user(s) from NoPing.")
+        await ctx.send(f"{CHECK} Pruned **{len(to_remove)}** user(s) and **{len(dead_roles)}** role(s) from NoPing.")
 
     @nopingset.command(name="settings")
     async def nopingset_settings(self, ctx: commands.Context):
@@ -163,6 +191,7 @@ class Admin(MixinMeta):
             ),
             inline=True,
         )
+        embed.add_field(name="Blocked Roles", value=str(len(conf.roles)), inline=True)
         embed.add_field(name="Server Time", value=discord_timestamp(now, "F"), inline=True)
         embed.set_footer(text="Enrolled = toggled noping on | Pings Blocked = actively in AutoMod filter right now")
         await ctx.send(embed=embed)

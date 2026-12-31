@@ -8,7 +8,7 @@ from redbot.core.bot import Red
 from .abc import CompositeMetaClass
 from .commands import Commands
 from .common.models import DB
-from .common.utils import get_noping_user_ids_at_now, import_legacy_users, sync_rules
+from .common.utils import get_noping_user_ids_at_now, import_legacy_rules, sync_rules
 from .listeners import Listeners
 from .tasks import TaskLoops
 
@@ -24,7 +24,7 @@ class NoPing(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMe
     """
 
     __author__ = "[vertyco](https://github.com/vertyco/vrt-cogs)"
-    __version__ = "1.0.1"
+    __version__ = "1.1.0"
 
     def __init__(self, bot: Red):
         super().__init__()
@@ -115,8 +115,8 @@ class NoPing(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMe
             # Fetch all automod rules once for both import and sync
             all_rules = await guild.fetch_automod_rules()
 
-            # Import users from legacy rules before syncing (first-time adoption)
-            imported = import_legacy_users(all_rules, conf, guild_id)
+            # Import users and roles from legacy rules before syncing (first-time adoption)
+            imported = import_legacy_rules(all_rules, conf, guild_id)
             if imported:
                 self.save()
 
@@ -125,17 +125,18 @@ class NoPing(Commands, Listeners, TaskLoops, commands.Cog, metaclass=CompositeMe
 
             # Filter to only members still in the guild
             active_ids = [uid for uid in active_ids if guild.get_member(uid)]
+            role_ids = [rid for rid in conf.roles if guild.get_role(rid)]
 
             # Get mod roles to exempt
             mod_roles = await self.bot.get_mod_roles(guild)
             admin_roles = await self.bot.get_admin_roles(guild)
             exempt_roles = list(set(mod_roles + admin_roles))
 
-            rule_ids = await sync_rules(guild, conf, active_ids, exempt_roles, all_rules)
+            rule_ids = await sync_rules(guild, conf, active_ids, role_ids, exempt_roles, all_rules)
             conf.rule_ids = rule_ids
             self.save()
 
-            # If we have active users but no rules, the sync failed
-            if active_ids and not rule_ids:
+            # If we have users or roles to block but no rules, the sync failed
+            if (active_ids or role_ids) and not rule_ids:
                 return False
             return True

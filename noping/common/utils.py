@@ -10,11 +10,17 @@ from .models import MAX_KEYWORDS_PER_RULE, RULE_NAME_PREFIX, GuildSettings, User
 
 log = logging.getLogger("red.vrt.noping")
 PING_RE = re.compile(r"<@!?(\d+)>")
+ROLE_PING_RE = re.compile(r"<@&(\d+)>")
 
 
 def make_keyword(user_id: int) -> str:
     """Create the automod keyword filter pattern for a user ID."""
     return f"*<@{user_id}>*"
+
+
+def make_role_keyword(role_id: int) -> str:
+    """Create the automod keyword filter pattern for a role ID."""
+    return f"*<@&{role_id}>*"
 
 
 def extract_user_ids(keyword_filter: list[str]) -> list[int]:
@@ -25,6 +31,11 @@ def extract_user_ids(keyword_filter: list[str]) -> list[int]:
         if match:
             ids.append(int(match.group(1)))
     return ids
+
+
+def extract_role_ids(keyword_filter: list[str]) -> list[int]:
+    """Extract role IDs from a list of automod keyword filter strings."""
+    return [int(match.group(1)) for kw in keyword_filter if (match := ROLE_PING_RE.search(kw))]
 
 
 def rule_name(index: int) -> str:
@@ -46,8 +57,15 @@ def is_noping_rule(rule: discord.AutoModRule) -> bool:
 
 
 def is_legacy_noping_rule(rule: discord.AutoModRule) -> bool:
-    """Check if an automod rule is a legacy 'No Ping' rule from the old vrtutils cog."""
-    return "no ping" in rule.name.strip().lower()
+    """Check if an automod rule is a legacy 'No Ping' rule from the old vrtutils cog.
+
+    The name alone isn't enough: an unrelated rule like "No Ping Spam" must be left alone,
+    so the rule also has to block at least one user or role ping.
+    """
+    if "no ping" not in rule.name.strip().lower():
+        return False
+    keywords = rule.trigger.keyword_filter
+    return bool(extract_user_ids(keywords) or extract_role_ids(keywords))
 
 
 def get_noping_rules(rules: list[discord.AutoModRule]) -> list[discord.AutoModRule]:
@@ -248,19 +266,19 @@ def window_discord_times(
     return (discord_timestamp(start_dt, "t"), discord_timestamp(end_dt, "t"))
 
 
-def import_legacy_users(
+def import_legacy_rules(
     all_rules: list[discord.AutoModRule],
     conf: GuildSettings,
     guild_id: int,
 ) -> int:
-    """Import users from legacy 'No Ping' automod rules into the cog's database.
+    """Import users and roles from legacy 'No Ping' automod rules into the cog's database.
 
-    Checks the provided rules for legacy naming patterns and extracts user IDs
+    Checks the provided rules for legacy naming patterns and extracts user and role IDs
     from their keyword filters. Any users not already in the database are added
     with noping enabled (permanent, no schedule).
 
     Only runs when no managed NoPing rules exist yet (first-time adoption).
-    Returns the number of newly imported users.
+    Returns the number of newly imported users and roles.
     """
     # Only import if we don't already have managed rules (first-time adoption)
     managed = [r for r in all_rules if is_noping_rule(r)]
@@ -282,9 +300,13 @@ def import_legacy_users(
             elif not conf.users[uid].enabled:
                 conf.users[uid].enabled = True
                 imported += 1
+        for rid in extract_role_ids(rule.trigger.keyword_filter):
+            if rid not in conf.roles:
+                conf.roles.append(rid)
+                imported += 1
 
     if imported:
-        log.info("Imported %d user(s) from legacy No Ping rules in guild %s", imported, guild_id)
+        log.info("Imported %d user(s) and role(s) from legacy No Ping rules in guild %s", imported, guild_id)
     return imported
 
 
@@ -292,15 +314,17 @@ async def sync_rules(
     guild: discord.Guild,
     conf: GuildSettings,
     active_user_ids: list[int],
+    blocked_role_ids: list[int],
     bot_mod_roles: list[discord.Role],
     all_rules: list[discord.AutoModRule],
 ) -> list[int]:
-    """Synchronize automod rules with the current set of active noping user IDs.
+    """Synchronize automod rules with the current set of active noping user IDs and blocked role IDs.
 
-    Creates, updates, or deletes rules as needed to match the active user set.
+    Creates, updates, or deletes rules as needed to match both sets.
     Returns the list of rule IDs that are currently active.
     """
-    keywords = [make_keyword(uid) for uid in active_user_ids]
+    keywords = [make_role_keyword(rid) for rid in blocked_role_ids]
+    keywords += [make_keyword(uid) for uid in active_user_ids]
     chunks = list(discord.utils.as_chunks(keywords, MAX_KEYWORDS_PER_RULE))
 
     existing_rules = get_noping_rules(all_rules)
@@ -333,7 +357,7 @@ async def sync_rules(
                     actions=[
                         discord.AutoModRuleAction(
                             type=discord.AutoModRuleActionType.block_message,
-                            custom_message="This user does not want to be pinged!",
+                            custom_message="This user or role does not want to be pinged!",
                         ),
                     ],
                     exempt_roles=exempt_roles,

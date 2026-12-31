@@ -4,7 +4,7 @@ import discord
 from redbot.core import commands
 
 from ..abc import MixinMeta
-from ..common.constants import BELL, BELL_OFF, CHECK, CROSS
+from ..common.constants import BELL, BELL_OFF, CHECK, CROSS, SYNC_FAILED
 from ..common.utils import (
     discord_timestamp,
     get_available_timezones,
@@ -51,7 +51,7 @@ class User(MixinMeta):
             await ctx.typing()
             success = await self.sync_automod_rules(ctx.guild.id)
             if not success:
-                msg = f"{CROSS} Failed to sync AutoMod rules. Check that the bot has `Manage Server` permission and that the server hasn't hit the AutoMod rule limit."
+                msg = SYNC_FAILED
             return await ctx.send(msg)
 
         if user_sched.has_schedule():
@@ -90,7 +90,7 @@ class User(MixinMeta):
         await ctx.typing()
         success = await self.sync_automod_rules(ctx.guild.id)
         if not success:
-            msg = f"{CROSS} Failed to sync AutoMod rules. Check that the bot has `Manage Server` permission and that the server hasn't hit the AutoMod rule limit."
+            msg = SYNC_FAILED
         await ctx.send(msg)
 
     @noping.command(name="schedule")

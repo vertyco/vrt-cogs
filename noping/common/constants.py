@@ -13,6 +13,11 @@ RIGHT = "\N{BLACK RIGHT-POINTING TRIANGLE}"
 INFO = "\N{INFORMATION SOURCE}\N{VARIATION SELECTOR-16}"
 SHIELD = "\N{SHIELD}"
 
+SYNC_FAILED = (
+    f"{CROSS} Failed to sync AutoMod rules. Check that the bot has `Manage Server` permission "
+    "and that the server hasn't hit the AutoMod rule limit."
+)
+
 DAY_LABELS = {
     0: "Monday",
     1: "Tuesday",
@@ -99,9 +104,11 @@ TUTORIAL_PAGES = [
             "`[p]nopingset toggle`\n\n"
             "**Force Add/Remove** - Override a user's noping status.\n"
             "`[p]nopingset add @user` / `[p]nopingset remove @user`\n\n"
-            "**View Users** - See who has noping enabled.\n"
+            "**Block a Role** - Block pings to a role. Its members can still be pinged one by one.\n"
+            "`[p]nopingset add @role` / `[p]nopingset remove @role`\n\n"
+            "**View Users and Roles** - See who has noping enabled and which roles are blocked.\n"
             "`[p]nopingset view`\n\n"
-            "**Prune** - Remove users no longer in the server.\n"
+            "**Prune** - Remove users and roles no longer in the server.\n"
             "`[p]nopingset prune`\n\n"
             "AutoMod rules are managed automatically. You can further customize "
             "the rule's exempt roles and custom message through Discord's UI."

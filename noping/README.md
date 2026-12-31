@@ -70,19 +70,21 @@ Toggle whether regular users can use the NoPing system.<br/>
 
 ### [p]nopingset add
 
-Force-enable NoPing for a user.<br/>
+Force-enable NoPing for a user, or block pings to a role.<br/>
 
- - Usage: `[p]nopingset add <user>`
+Blocking a role only blocks pings to the role itself. Its members can still be pinged one by one.<br/>
+
+ - Usage: `[p]nopingset add <target>`
 
 ### [p]nopingset remove
 
-Force-disable NoPing for a user and clear their schedule.<br/>
+Force-disable NoPing for a user and clear their schedule, or allow pings to a role again.<br/>
 
- - Usage: `[p]nopingset remove <user>`
+ - Usage: `[p]nopingset remove <target>`
 
 ### [p]nopingset view
 
-List all users with NoPing enabled.<br/>
+List all blocked roles and users with NoPing enabled.<br/>
 
 Shows each user's status (active/inactive), schedule type (permanent/scheduled), and personal timezone if set.<br/>
 
@@ -91,7 +93,7 @@ Shows each user's status (active/inactive), schedule type (permanent/scheduled),
 
 ### [p]nopingset prune
 
-Remove users no longer in the server from NoPing.<br/>
+Remove users and roles no longer in the server from NoPing.<br/>
 
  - Usage: `[p]nopingset prune`
 
@@ -99,6 +101,6 @@ Remove users no longer in the server from NoPing.<br/>
 
 View current NoPing settings for this server.<br/>
 
-Shows server timezone, user access toggle, enrollment counts, active rule count, and current time.<br/>
+Shows server timezone, user access toggle, enrollment counts, blocked role count, active rule count, and current time.<br/>
 
  - Usage: `[p]nopingset settings`

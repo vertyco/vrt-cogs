@@ -106,6 +106,7 @@ class GuildSettings(Base):
     timezone: str = "UTC"
     allow_user_noping: bool = True
     users: dict[int, UserSchedule] = {}
+    roles: list[int] = []  # roles that can't be pinged
     rule_ids: list[int] = []
 
     def get_user(self, user_id: int) -> UserSchedule:
