@@ -133,6 +133,9 @@ class MessageListener(MixinMeta):
             # Don't give XP for commands
             return
 
+        if message.content.startswith(tuple(conf.ignoredprefixes)):
+            return
+
         channel_category_id = getattr(message.channel, "category_id", None)
 
         if conf.allowedchannels:

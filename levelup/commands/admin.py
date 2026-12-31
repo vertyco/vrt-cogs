@@ -402,6 +402,9 @@ class Admin(MixinMeta):
         if conf.ignoredusers:
             joined = ", ".join([f"<@{user_id}>" for user_id in conf.ignoredusers if ctx.guild.get_member(user_id)])
             add_field(embed, _("Ignored Users"), joined)
+        if conf.ignoredprefixes:
+            joined = ", ".join([f"`{prefix}`" for prefix in conf.ignoredprefixes])
+            add_field(embed, _("Ignored Prefixes"), joined)
         if dm_role := conf.role_awarded_dm:
             embed.add_field(name=_("LevelUp DM Role Message"), value=dm_role, inline=False)
         if dm_msg := conf.levelup_dm:
@@ -996,6 +999,29 @@ class Admin(MixinMeta):
         else:
             conf.ignoredusers.append(user.id)
             txt = _("User {} has been added to the ignore list").format(user.name)
+        self.save()
+        await ctx.send(txt)
+
+    @ignore.command(name="prefix", ignore_extra=False)
+    async def ignore_prefix(
+        self,
+        ctx: commands.Context,
+        prefix: str,
+    ):
+        """
+        Add/Remove a prefix in the ignore list
+        Messages starting with an ignored prefix don't gain XP
+
+        Use the command with a prefix already in the ignore list to remove it
+        Wrap the prefix in quotes if it contains spaces, like `", "`
+        """
+        conf = self.db.get_conf(ctx.guild)
+        if prefix in conf.ignoredprefixes:
+            conf.ignoredprefixes.remove(prefix)
+            txt = _("Prefix `{}` has been removed from the ignore list").format(prefix)
+        else:
+            conf.ignoredprefixes.append(prefix)
+            txt = _("Prefix `{}` has been added to the ignore list").format(prefix)
         self.save()
         await ctx.send(txt)
 

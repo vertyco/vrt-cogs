@@ -45,6 +45,10 @@ def int_list_from_text(raw: str) -> t.List[int]:
     return [int(token) for token in tokens]
 
 
+def str_list_from_text(raw: str) -> t.List[str]:
+    return [line for line in raw.splitlines() if line.strip()]
+
+
 def str_list_to_int_list(values: t.List[str]) -> t.List[int]:
     """Convert SelectMultipleField string IDs back to int list."""
     return [int(v) for v in values if v]
@@ -685,6 +689,15 @@ async def handle_settings_page(
                 rows=3,
             ),
         )
+        ignoredprefixes = wtforms.TextAreaField(
+            _("Ignored Prefixes"),
+            default=list_to_text(conf.ignoredprefixes),
+            render_kw=kw(
+                placeholder="One prefix per line\n!\n?",
+                tooltip=_("Messages starting with these will not earn XP. One per line."),
+                rows=3,
+            ),
+        )
         ignore_notification_channels = wtforms.SelectMultipleField(
             _("Muted Notification Channels"),
             choices=[],
@@ -1014,6 +1027,7 @@ async def handle_settings_page(
             payload["ignoredchannels"] = str_list_to_int_list(form.ignoredchannels.data or [])
             payload["ignoredroles"] = str_list_to_int_list(form.ignoredroles.data or [])
             payload["ignoredusers"] = int_list_from_text(form.ignoredusers.data or "")
+            payload["ignoredprefixes"] = str_list_from_text(form.ignoredprefixes.data or "")
             payload["ignore_notification_channels"] = str_list_to_int_list(form.ignore_notification_channels.data or [])
             payload["cmd_bypass_roles"] = str_list_to_int_list(form.cmd_bypass_roles.data or [])
             payload["cmd_bypass_member"] = str_list_to_int_list(form.cmd_bypass_member.data or [])

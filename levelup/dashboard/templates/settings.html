@@ -97,7 +97,8 @@ dtable(label, desc, html) %}
     field(settings_form.allowedchannels) }} {{ field(settings_form.allowedroles)
     }} {{ field(settings_form.ignoredchannels) }} {{
     field(settings_form.ignoredroles) }} {{ field(settings_form.ignoredusers,
-    cols="col-12") }} {{ field(settings_form.ignore_notification_channels,
+    cols="col-12") }} {{ field(settings_form.ignoredprefixes, cols="col-12") }}
+    {{ field(settings_form.ignore_notification_channels,
     cols="col-12") }} {% endcall %} {# ════════════════ Alerts & Notifications
     ════════════════ #} {% call section("sec-alerts", "ni-bell-55", "Alerts &
     Notifications") %} {{ field(settings_form.notify) }} {{
