@@ -1,5 +1,6 @@
 import logging
 import typing as t
+from html import escape
 from pathlib import Path
 
 import discord
@@ -18,6 +19,10 @@ log = logging.getLogger("red.levelup.dashboard.settings")
 root = Path(__file__).parent
 static = root / "static"
 templates = root / "templates"
+
+# The dashboard runs "source" as a Jinja template, so the finished page (which holds member names and
+# saved text) goes in as a value instead. Text like {{config}} in a nickname then stays plain text.
+PAGE_SOURCE = "{{ page_html|safe }}"
 
 
 # ── Serializers: model data → form defaults ──
@@ -169,12 +174,12 @@ def select_kw(tooltip: str = "") -> dict:
 
 def render_prestige_rows(conf: GuildSettings, role_choices: t.List[t.Tuple[str, str]]) -> str:
     """Build HTML for the prestige tiers dynamic table."""
-    role_options = "".join(f'<option value="{rid}">{rname}</option>' for rid, rname in role_choices)
+    role_options = "".join(f'<option value="{rid}">{escape(rname)}</option>' for rid, rname in role_choices)
 
     rows: t.List[str] = []
     for idx, (level, pdata) in enumerate(sorted(conf.prestigedata.items())):
         selected_options = "".join(
-            f'<option value="{rid}"{" selected" if str(rid) == str(pdata.role) else ""}>{rname}</option>'
+            f'<option value="{rid}"{" selected" if str(rid) == str(pdata.role) else ""}>{escape(rname)}</option>'
             for rid, rname in role_choices
         )
         rows.append(
@@ -183,9 +188,9 @@ def render_prestige_rows(conf: GuildSettings, role_choices: t.List[t.Tuple[str, 
             f'class="form-control form-control-sm" min="1" placeholder="Level"></td>'
             f'<td><select name="prestige_{idx}_role" class="form-control form-control-sm">'
             f"{selected_options}</select></td>"
-            f'<td><input type="text" name="prestige_{idx}_emoji" value="{pdata.emoji_string}" '
+            f'<td><input type="text" name="prestige_{idx}_emoji" value="{escape(pdata.emoji_string)}" '
             f'class="form-control form-control-sm" placeholder="⭐"></td>'
-            f'<td><input type="text" name="prestige_{idx}_emoji_url" value="{pdata.emoji_url or ""}" '
+            f'<td><input type="text" name="prestige_{idx}_emoji_url" value="{escape(pdata.emoji_url or "")}" '
             f'class="form-control form-control-sm" placeholder="https://..."></td>'
             f'<td><button type="button" class="btn btn-sm btn-outline-danger lu-remove-row" '
             f'title="Remove"><i class="ni ni-fat-remove"></i></button></td>'
@@ -229,12 +234,12 @@ def render_prestige_rows(conf: GuildSettings, role_choices: t.List[t.Tuple[str, 
 
 def render_levelrole_rows(conf: GuildSettings, role_choices: t.List[t.Tuple[str, str]]) -> str:
     """Build HTML for the level-role mapping dynamic table."""
-    role_options = "".join(f'<option value="{rid}">{rname}</option>' for rid, rname in role_choices)
+    role_options = "".join(f'<option value="{rid}">{escape(rname)}</option>' for rid, rname in role_choices)
 
     rows: t.List[str] = []
     for idx, (level, role_id) in enumerate(sorted(conf.levelroles.items())):
         selected_options = "".join(
-            f'<option value="{rid}"{" selected" if str(rid) == str(role_id) else ""}>{rname}</option>'
+            f'<option value="{rid}"{" selected" if str(rid) == str(role_id) else ""}>{escape(rname)}</option>'
             for rid, rname in role_choices
         )
         rows.append(
@@ -288,7 +293,7 @@ def render_bonus_rows(
     for idx, (key, pair) in enumerate(data.items()):
         if choices:
             selected_options = "".join(
-                f'<option value="{cid}"{" selected" if str(cid) == str(key) else ""}>{cname}</option>'
+                f'<option value="{cid}"{" selected" if str(cid) == str(key) else ""}>{escape(cname)}</option>'
                 for cid, cname in choices
             )
             id_cell = (
@@ -296,7 +301,7 @@ def render_bonus_rows(
             )
         else:
             id_cell = (
-                f'<input type="text" name="{prefix}_{idx}_id" value="{key}" '
+                f'<input type="text" name="{prefix}_{idx}_id" value="{escape(str(key))}" '
                 f'class="form-control form-control-sm" placeholder="{id_placeholder}">'
             )
         rows.append(
@@ -313,7 +318,7 @@ def render_bonus_rows(
 
     # Template row
     if choices:
-        options_html = "".join(f'<option value="{cid}">{cname}</option>' for cid, cname in choices)
+        options_html = "".join(f'<option value="{cid}">{escape(cname)}</option>' for cid, cname in choices)
         id_template = f'<select name="{prefix}_NEW_id" class="form-control form-control-sm">{options_html}</select>'
     else:
         id_template = (
@@ -356,7 +361,7 @@ def render_cmd_requirements_rows(conf: GuildSettings) -> str:
     for idx, (command, level) in enumerate(sorted(conf.cmd_requirements.items())):
         rows.append(
             f'<tr class="lu-dynamic-row">'
-            f'<td><input type="text" name="cmdreq_{idx}_command" value="{command}" '
+            f'<td><input type="text" name="cmdreq_{idx}_command" value="{escape(command)}" '
             f'class="form-control form-control-sm" placeholder="commandname"></td>'
             f'<td><input type="number" name="cmdreq_{idx}_level" value="{level}" '
             f'class="form-control form-control-sm" min="1" placeholder="10"></td>'
@@ -404,7 +409,7 @@ def render_cmd_cooldowns_rows(conf: GuildSettings) -> str:
         for level, cooldown in sorted(levels.items()):
             rows.append(
                 f'<tr class="lu-dynamic-row">'
-                f'<td><input type="text" name="cmdcd_{idx}_command" value="{command}" '
+                f'<td><input type="text" name="cmdcd_{idx}_command" value="{escape(command)}" '
                 f'class="form-control form-control-sm" placeholder="commandname"></td>'
                 f'<td><input type="number" name="cmdcd_{idx}_level" value="{level}" '
                 f'class="form-control form-control-sm" min="0" placeholder="5"></td>'
@@ -1091,7 +1096,8 @@ async def handle_settings_page(
                 "status": 0,
                 "notifications": [{"message": _("Invalid settings input."), "category": "danger"}],
                 "web_content": {
-                    "source": _render_settings(
+                    "source": PAGE_SOURCE,
+                    "page_html": _render_settings(
                         form,
                         prestige_html=prestige_html,
                         levelrole_html=levelrole_html,
@@ -1125,7 +1131,8 @@ async def handle_settings_page(
     return {
         "status": 0,
         "web_content": {
-            "source": _render_settings(
+            "source": PAGE_SOURCE,
+            "page_html": _render_settings(
                 form,
                 prestige_html=prestige_html,
                 levelrole_html=levelrole_html,

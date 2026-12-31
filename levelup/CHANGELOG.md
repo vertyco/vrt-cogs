@@ -1,3 +1,10 @@
+# [5.2.17] (2026-12-31)
+
+## Security
+
+- The dashboard settings page no longer runs text from member names, role names or saved settings as template code on the web dashboard. A nickname like `{{config}}` could show the web dashboard's private settings to whoever opened the page, and one with `{%` stopped the page from loading
+- Role names, channel names, command names, app names and prestige emojis in the settings page's tables are now shown as plain text. A role renamed to a script tag would have run in the browser of any admin who opened the page
+
 # [5.2.16] (2026-12-22)
 
 ## Bug Fixes
