@@ -1015,6 +1015,9 @@ class Admin(MixinMeta):
         Use the command with a prefix already in the ignore list to remove it
         Wrap the prefix in quotes if it contains spaces, like `", "`
         """
+        if not prefix.strip():
+            # Every message starts with an empty string, so a blank prefix would stop all message XP
+            return await ctx.send(_("The prefix can't be blank"))
         conf = self.db.get_conf(ctx.guild)
         if prefix in conf.ignoredprefixes:
             conf.ignoredprefixes.remove(prefix)

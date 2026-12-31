@@ -46,7 +46,8 @@ def int_list_from_text(raw: str) -> t.List[int]:
 
 
 def str_list_from_text(raw: str) -> t.List[str]:
-    return [line for line in raw.splitlines() if line.strip()]
+    """Split into lines, dropping blanks and repeats but keeping the order."""
+    return list(dict.fromkeys(line for line in raw.splitlines() if line.strip()))
 
 
 def str_list_to_int_list(values: t.List[str]) -> t.List[int]:

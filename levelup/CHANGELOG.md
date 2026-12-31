@@ -1,3 +1,9 @@
+# [5.2.18] (2026-12-31)
+
+## New Features
+
+- Ignored prefixes, by AAA3A: messages starting with one of them earn no XP, which is handy for the commands of other bots. Add or remove one with `[p]levelset ignore prefix <prefix>`, or list them one per line on the dashboard settings page. The list is empty by default, matching is case-sensitive, and ignored messages still count in message statistics
+
 # [5.2.17] (2026-12-31)
 
 ## Security
