@@ -237,11 +237,12 @@ export class SettingsPanel {
   }
 
   // The preview leaves out levels after the tab's own, so an admin sees the server look even if they set their own.
-  // What only My look holds stays the player's own on every tab
+  // What only My look holds stays the player's own on every tab, and so do the menu sounds: a player who turned them off
+  // never hears them
   previewLook() {
     const look = { ...this.inherited(), ...this.staged.look };
     if (this.tab !== "look") {
-      PLAYER_FIELDS.forEach((name) => (look[name] = this.state.look[name]));
+      ["sounds", ...PLAYER_FIELDS].forEach((name) => (look[name] = this.state.look[name]));
     }
     return look;
   }

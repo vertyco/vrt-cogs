@@ -1,6 +1,6 @@
 """
-Playing in a normal web browser, logged in with Discord. Off until the bot's owner turns it on with
-[p]activityhub browserplay, and while it is off every address here answers 404.
+Playing in a normal web browser, logged in with Discord. It is on while the Developer Portal lists this hub's
+/hub/login/callback under OAuth2 > Redirects. Without that entry every address here answers 404.
 
 Inside Discord, the Activity's window proves who a player is and which server they are in. A browser has no such
 window, so:
@@ -56,6 +56,8 @@ LOGINS_PER_MINUTE = 60
 LOGINS_PER_PLAYER = 10
 # How often the bot looks again at whether each browser player may still play in their server
 CHECK_SECONDS = 15
+# How often the bot looks for the hub's address in the Developer Portal, since Discord doesn't say when it changes
+ADDRESS_SECONDS = 300
 # These replies are for one browser, so nothing on the way may keep them
 NO_STORE = {"Cache-Control": "no-store"}
 # A name on the internet. An IP address or a name without a dot is how a proxy reaches the bot in the owner's network
@@ -107,7 +109,7 @@ class Login:
 
 def clean_origin(text: str) -> str | None:
     """
-    The hub's own address from what the owner typed, written the way browsers write it, like
+    The hub's own address from what the owner entered, written the way browsers write it, like
     https://games.example.com. None when it can't be used. It has to be https, since anyone on the way can read a
     login sent over plain http. Only the bot's own machine does without, for trying it out, and never with it: that
     is a proxy passing on the bot's local address in place of the public one, as is any address HOST_NAME refuses
@@ -127,6 +129,17 @@ def clean_origin(text: str) -> str | None:
 def callback_url(origin: str) -> str:
     """Where Discord sends the browser back to. The Developer Portal has to list it, letter for letter"""
     return f"{origin}{CALLBACK_PATH}"
+
+
+def listed_address(redirects: t.Iterable[str]) -> str:
+    """
+    The hub's own address from the app's redirects in the Developer Portal, or "" when none of them leads to this hub's
+    login. Discord compares a login's address with them letter for letter, so one written another way doesn't count. A
+    public address goes before one on the bot's own machine
+    """
+    pairs = [(uri, clean_origin(uri.removesuffix(CALLBACK_PATH))) for uri in redirects]
+    usable = [origin for uri, origin in pairs if origin and callback_url(origin) == uri]
+    return min(usable, key=lambda origin: not origin.startswith("https:"), default="")
 
 
 def cookie_name(name: str, origin: str) -> str:
@@ -194,6 +207,8 @@ class BrowserPlay:
         self.hub = server.hub
         self.bot = server.bot
         self.clock = clock
+        # The hub's own address while players may log in from a normal web browser, and empty otherwise
+        self.address = ""
         # Logins on their way through Discord by their state, oldest first, and finished ones by their cookie's
         # secret. Memory only, like the session passes, so a bot restart logs everyone out
         self.starts: dict[str, Start] = {}
@@ -206,23 +221,36 @@ class BrowserPlay:
         app.router.add_post("/hub/api/browser", self.enter)
         app.router.add_post("/hub/api/logout", self.log_out)
 
-    async def page_config(self, request: web.Request) -> dict:
+    async def find_address(self) -> None:
+        """Turn browser play on or off by the app's redirects. When Discord doesn't answer, it stays as it was"""
+        try:
+            info = await self.bot.application_info()
+        except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("Couldn't ask Discord for this app's redirects, so browser play stays as it was", exc_info=e)
+            return
+        address = listed_address(info.redirect_uris)
+        if address == self.address:
+            return
+        log.info("Browser play is %s", f"on at {address}" if address else "off")
+        self.address = address
+        # A login only works at the address it was made on
+        await self.end_all()
+
+    def page_config(self, request: web.Request) -> dict:
         """What the menu page needs to offer the login. Nothing while browser play is off"""
-        origin = await self.hub.config.browser_url()
-        if not origin:
+        if not self.address:
             return {}
-        return {"browser": origin, "problem": PROBLEMS.get(request.query.get("login", ""))}
+        return {"browser": self.address, "problem": PROBLEMS.get(request.query.get("login", ""))}
 
-    async def origin(self) -> str:
+    def origin(self) -> str:
         """The hub's own address. Never taken from the request, whose Host header anyone can write"""
-        origin = await self.hub.config.browser_url()
-        if not origin:
+        if not self.address:
             raise web.HTTPNotFound()
-        return origin
+        return self.address
 
-    async def own_page(self, request: web.Request) -> str:
+    def own_page(self, request: web.Request) -> str:
         """The hub's own address, once the request turns out to come from one of its pages. Browsers fill in Origin"""
-        origin = await self.origin()
+        origin = self.origin()
         if request.headers.get("Origin") != origin:
             raise web.HTTPForbidden(text="This only works from the hub's own pages.")
         return origin
@@ -231,7 +259,7 @@ class BrowserPlay:
 
     async def log_in(self, request: web.Request) -> web.Response:
         """Send the browser to Discord's login page"""
-        origin = await self.origin()
+        origin = self.origin()
         # A login under way in another tab keeps its cookie, so both tabs can finish
         browser = read_cookie(request, START_COOKIE, origin) or secrets.token_urlsafe(32)
         game = request.query.get("game", "")
@@ -269,7 +297,7 @@ class BrowserPlay:
 
     async def callback(self, request: web.Request) -> web.Response:
         """Where Discord sends the browser back to. However it goes, the browser ends up at a plain menu address"""
-        origin = await self.origin()
+        origin = self.origin()
         start = self.use_state(request.query.get("state", ""), read_cookie(request, START_COOKIE, origin))
         if start is None:
             return to_menu(problem="expired")
@@ -361,7 +389,7 @@ class BrowserPlay:
         The page's session pass, for the server it asks for, or for the only one there is when it asks for none.
         Otherwise just the servers to pick from, or {"servers": null} when its browser isn't logged in
         """
-        origin = await self.own_page(request)
+        origin = self.own_page(request)
         secret = read_cookie(request, LOGIN_COOKIE, origin)
         login = self.login_with(secret)
         members = await self.members_of(login.user_id) if login else {}
@@ -401,7 +429,7 @@ class BrowserPlay:
     # ---------- Ending ----------
 
     async def log_out(self, request: web.Request) -> web.Response:
-        origin = await self.own_page(request)
+        origin = self.own_page(request)
         await self.end([read_cookie(request, LOGIN_COOKIE, origin)])
         response = web.json_response({}, headers=NO_STORE)
         give_cookie(response, LOGIN_COOKIE, "", origin, 0, "Strict")
@@ -445,10 +473,14 @@ class BrowserPlay:
         await self.close_ended()
 
     async def watch(self) -> None:
+        look_at = self.clock()
         while True:
-            await asyncio.sleep(CHECK_SECONDS)
             try:
+                if self.clock() >= look_at:
+                    look_at = self.clock() + ADDRESS_SECONDS
+                    await self.find_address()
                 await self.check_logins()
             except Exception as e:
                 # Without this the first error would end the checks for good, and nobody would be sent away any more
                 log.error("Couldn't check who may still play in a browser", exc_info=e)
+            await asyncio.sleep(CHECK_SECONDS)

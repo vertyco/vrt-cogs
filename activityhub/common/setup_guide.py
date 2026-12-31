@@ -2,6 +2,7 @@ import discord
 from redbot.core.i18n import Translator
 from redbot.core.utils.chat_formatting import box
 
+from .browser import CALLBACK_PATH
 from .server import DEFAULT_HOST, DEFAULT_PORT
 
 _ = Translator("ActivityHub", __file__)
@@ -186,13 +187,13 @@ def finish_page(prefix: str) -> discord.Embed:
         "**Handy later**\n"
         "To open the hub in DMs and servers the bot isn't in too, tick **User Install** under **Installation** in "
         "the Developer Portal, then run `{prefix}slash sync` again.\n"
-        "`{prefix}activityhub browserplay on` lets players log in from a normal web browser too. It needs one more "
-        "redirect URL under **OAuth2**, and tells you which.\n"
+        "To let players log in from a normal web browser too, add `https://{example}{callback}`, with your own public "
+        "host in it, under **OAuth2 > Redirects** in the Developer Portal.\n"
         "`{prefix}activityhub view` shows the current settings.\n"
         "`{prefix}activityhub webserver <host> <port>` moves the web server (the default is `{host} {port}`). If you "
         "move it, point your tunnel or proxy at the new address too.\n"
         "`{prefix}activityhub games` lists the installed activities."
-    ).format(prefix=prefix, example=EXAMPLE_HOST, host=DEFAULT_HOST, port=DEFAULT_PORT)
+    ).format(prefix=prefix, example=EXAMPLE_HOST, callback=CALLBACK_PATH, host=DEFAULT_HOST, port=DEFAULT_PORT)
     return discord.Embed(title=_("Step 5: Add the command and check"), description=text)
 
 

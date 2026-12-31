@@ -247,7 +247,7 @@ class GameRoutes:
         login, and opens the game in its frame. Discord's phone apps open pages the same way, but with a frame_id
         """
         alone = request.headers.get("Sec-Fetch-Dest") == "document" and "frame_id" not in request.query
-        return alone and bool(await self.hub.config.browser_url())
+        return alone and bool(self.server.browser.address)
 
     async def file(self, request: web.Request, game: Game, path: str, build: str) -> web.StreamResponse:
         if request.method not in READ_METHODS:

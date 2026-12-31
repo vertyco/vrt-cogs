@@ -88,7 +88,7 @@ class HubRoutes:
         html = (self.server.web_dir / "index.html").read_text(encoding="utf-8")
         # Escaping "<" keeps the JSON from closing the script tag early
         launch = await self.expected_launch(request.query.get("instance_id"))
-        browser = await self.server.browser.page_config(request)
+        browser = self.server.browser.page_config(request)
         config = json.dumps({**self.client_config(), "launch": launch, **browser}).replace("<", "\\u003c")
         # The mark hides the menu from the very first frame (menu.css)
         mark = " data-launch" if launch else ""

@@ -1,5 +1,11 @@
 # ActivityHub Changelog
 
+## 0.24.0
+
+- Playing in a normal web browser turns on by itself once `https://<your public address>/hub/login/callback` is in the Developer Portal under **OAuth2 > Redirects**, and off again when that entry is removed. The bot looks every 5 minutes, and whenever you run `[p]activityhub check` or `[p]activityhub view`.
+- `[p]activityhub browserplay` is gone, since that entry does its job. If you had it on, it stays on. If you had turned it off but left the entry in the portal, remove the entry to keep it off.
+- Menu sounds and the background music stay off for a player who turned them off. Opening the **This server** or **Defaults** tab in Settings turned them back on while the tab was open.
+
 ## 0.23.1
 
 - A slow disk could make the play log fail with a `database is locked` error. Reads no longer wait for a save to finish, and a save waits up to 30 seconds for another one instead of 5.

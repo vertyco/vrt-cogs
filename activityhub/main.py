@@ -34,15 +34,14 @@ class ActivityHub(Commands, commands.Cog, metaclass=CompositeMetaClass):
     """
 
     __author__ = "Vertyco"
-    __version__ = "0.23.1"
+    __version__ = "0.24.0"
 
     def __init__(self, bot: Red):
         super().__init__()
         self.bot: Red = bot
         self.config = Config.get_conf(self, identifier=117, force_registration=True)
-        # browser_url is the hub's own address while players may log in from a normal web browser, and empty otherwise
         self.config.register_global(
-            host=DEFAULT_HOST, port=DEFAULT_PORT, look={}, disabled=[], payouts={}, economy_labels=True, browser_url=""
+            host=DEFAULT_HOST, port=DEFAULT_PORT, look={}, disabled=[], payouts={}, economy_labels=True
         )
         self.config.register_guild(look={}, disabled=[], payouts={}, economy_labels=True)
         self.config.register_user(look={}, order=[], folders=[], hidden=[], cashed={})
