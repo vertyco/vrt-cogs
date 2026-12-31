@@ -69,9 +69,6 @@ Games for ActivityHub, played together inside your bot's Discord Activity.
 > [!TIP]
 > Install [ActivityHub](activityhub/README.md) (`activityhub`) first. It turns your bot's Activity into a menu of games, with Snake, Brick Breaker and 2048 built in, and every game below adds itself to that menu. Making your own game? See [DEVELOPERS.md](activityhub/DEVELOPERS.md).
 
-> [!NOTE]
-> Ports of existing Flash and phone games (Age of War, Block Blaster, Bloxorz, Bot Arena 3, The Last Stand: Union City, Warfare 1917 and Warfare 1944) live in their own repo, **[GamePorts](https://github.com/vertyco/GamePorts)**. They plug into ActivityHub the same way.
-
 | Cog | Description |
 |-----|-------------|
 | [ActivityCookiecutter](activitycookiecutter/README.md) | <details><summary>A bare two-player starter to copy</summary> For cog developers: the smallest live two-player game, made to be copied when starting a new one. Two players steer dots on a shared field while everyone else watches, every file explains itself in comments, and its README walks through each piece and the copy steps.</details> |
