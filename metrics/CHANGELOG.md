@@ -1,5 +1,12 @@
 # Metrics Changelog
 
+## v1.0.9
+
+- **Fix**: Graphs no longer need Chrome installed on the bot's machine. Metrics now draws them itself with `matplotlib`, and they look nearly the same as before.
+- **Fix**: The dashboard no longer stays on "Generating Dashboard..." when a graph can't be made. It now shows a message and logs the error.
+- **UX**: Graphs that cover a short time now show clock times, such as `6 PM`, instead of repeating the same date.
+- Emoji and other characters the graph font doesn't have are left out of a currency name on the graph. The embed still shows the full name.
+
 ## v1.0.8
 
 - **Fix**: A failed Postgres migration no longer switches the cog to an empty SQLite database. Metrics now logs the error and stays disabled until the migration is fixed. It still falls back to SQLite when it cannot connect to Postgres.

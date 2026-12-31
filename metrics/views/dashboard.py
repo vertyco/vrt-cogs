@@ -270,6 +270,7 @@ class MetricsDashboardLayout(ui.LayoutView):
         self._graph_file: discord.File | None = None
         self._graph_stats: dict | None = None
         self._actual_timeframe: str | None = None
+        self.graph_failed: bool = False
 
         self._build_layout()
 
@@ -370,6 +371,9 @@ class MetricsDashboardLayout(ui.LayoutView):
             gallery = ui.MediaGallery()
             gallery.add_item(media=self._graph_file)
             container.add_item(gallery)
+        elif self.graph_failed:
+            container.add_item(ui.Separator(spacing=discord.SeparatorSpacing.small))
+            container.add_item(ui.TextDisplay("⚠️ The graph could not be made. The bot owner can check the logs."))
 
         self.add_item(container)
 
@@ -395,10 +399,22 @@ class MetricsDashboardLayout(ui.LayoutView):
             loading_view.add_item(loading_container)
             await interaction.edit_original_response(view=loading_view, attachments=[])
 
-            await self._generate_graph()
+            await self.load_graph()
         self._build_layout()
         files = [self._graph_file] if self._graph_file else []
         await interaction.edit_original_response(view=self, attachments=files)
+
+    async def load_graph(self):
+        """Generate the graph, or mark it as failed so the dashboard can say so."""
+        self.graph_failed = False
+        try:
+            await self._generate_graph()
+        except Exception as e:
+            log.error("Failed to generate the dashboard graph", exc_info=e)
+            self._graph_file = None
+            self._graph_stats = None
+            self._actual_timeframe = None
+            self.graph_failed = True
 
     async def _generate_graph(self):
         """Generate the metrics graph based on current selections."""
@@ -532,7 +548,7 @@ async def open_metrics_dashboard(ctx: commands.Context, cog: "Metrics") -> None:
     msg = await ctx.send(view=loading_view)
 
     view = MetricsDashboardLayout(ctx, cog)
-    await view._generate_graph()  # Generate initial graph
+    await view.load_graph()  # Generate initial graph
     view._build_layout()
 
     files = [view._graph_file] if view._graph_file else []
