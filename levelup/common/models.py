@@ -344,6 +344,7 @@ class GuildSettings(Base):
     ignoredchannels: t.List[int] = []  # Channels that dont gain XP
     ignoredroles: t.List[int] = []  # Roles that dont gain XP
     ignoredusers: t.List[int] = []  # Ignored users won't gain XP
+    ignoredprefixes: t.List[str] = []  # Messages starting with these don't gain XP
     ignore_notification_channels: t.List[int] = []  # channels where level up announcements won't be sent if configured
 
     # Prestige
